@@ -26,14 +26,42 @@ define('DB_FILE',     STORAGE_DIR . '/db.json');
 require_once APP_DIR . '/includes/Auth.inc.php';
 require_once APP_DIR . '/includes/Database.inc.php';
 require_once APP_DIR . '/includes/Utils.inc.php';
+require_once APP_DIR . '/includes/Setup.inc.php';
+require_once APP_DIR . '/includes/pma-locate.php';
 
 // ── Platform layer ────────────────────────────────────────────────────────────
 require_once APP_DIR . '/includes/Platform.inc.php';
 require_once APP_DIR . '/includes/platforms/MacosPlatform.inc.php';
 require_once APP_DIR . '/includes/platforms/WindowsPlatform.inc.php';
+require_once APP_DIR . '/includes/db-dump.php';
+require_once APP_DIR . '/includes/SiteArchive.inc.php';
+require_once APP_DIR . '/includes/SiteMeta.inc.php';
 
 /** @var Platform $platform */
 $platform = IS_WINDOWS ? new WindowsPlatform() : new MacosPlatform();
 
 // Wire platform into SiteScanner so it can resolve paths without knowing the OS
 SiteScanner::init($platform);
+
+// ── Local-only guard ──────────────────────────────────────────────────────────
+// This dashboard can run shell commands, so it only answers requests made on
+// this machine to a local host name. That blocks `valet share` / tunnels
+// (remote host name) and DNS-rebinding pages (foreign host name).
+(function () use ($platform): void {
+    if (PHP_SAPI === 'cli') return;
+
+    $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $isLoop = $remote === '::1' || str_starts_with($remote, '127.');
+
+    $host   = strtolower(preg_replace('/:\d+$/', '', (string)($_SERVER['HTTP_HOST'] ?? '')));
+    $cfg    = json_decode((string)@file_get_contents($platform->valetConfigFile()), true);
+    $tld    = strtolower((string)($cfg['tld'] ?? 'test')) ?: 'test';
+    $isHost = $host === 'localhost' || $host === '127.0.0.1'
+           || str_ends_with($host, '.' . $tld) || str_ends_with($host, '.localhost');
+
+    if (!$isLoop || !$isHost) {
+        http_response_code(403);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit('Site Manager only accepts local requests.');
+    }
+})();

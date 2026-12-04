@@ -28,17 +28,27 @@ async function api(action, payload=null, method=null) {
   }
 }
 
-async function browsePick(type, inputEl) {
-  const r = await api('pick_path', { type }, 'GET');
+async function browsePick(type, inputEl, ext) {
+  const q = { type };
+  if (type === 'file' && ext) q.ext = ext;
+  const r = await api('pick_path', q, 'GET');
   if (r.ok && r.path) inputEl.value = r.path;
 }
 
-async function browsePickAppend(type, textareaEl) {
-  const r = await api('pick_path', { type }, 'GET');
-  if (r.ok && r.path) {
-    const cur = textareaEl.value.trim();
-    textareaEl.value = cur ? cur + '\n' + r.path : r.path;
-  }
+/** Append picked path(s) to a newline-separated textarea, skipping duplicates. */
+async function browsePickAppend(type, textareaEl, ext) {
+  const q = { type };
+  if (type === 'file' && ext) q.ext = ext;
+  const r = await api('pick_path', q, 'GET');
+  if (!r.ok) { toast(r.error || 'Could not open file picker', 'err'); return; }
+
+  const picked = r.paths?.length ? r.paths : (r.path ? [r.path] : []);
+  if (!picked.length) return;
+
+  const lines = textareaEl.value.split('\n').map(l => l.trim()).filter(Boolean);
+  picked.forEach(p => { if (!lines.includes(p)) lines.push(p); });
+  textareaEl.value = lines.join('\n');
+  textareaEl.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
 function fmtBytes(b) {

@@ -308,15 +308,18 @@ function initSettingsPanel() {
     if (cpTip.classList.contains('visible')) { closeCpTip(); return; }
     seedColorPickers();
     document.getElementById('cp-name').value = '';
-    const rect   = cpToggle.getBoundingClientRect();
-    const tipW   = 240;
-    let left = rect.left;
-    if (left + tipW > window.innerWidth - 12) left = window.innerWidth - tipW - 12;
-    if (left < 8) left = 8;
-    cpTip.style.left = left + 'px';
-    cpTip.style.top  = (rect.bottom + 6) + 'px';
-    cpTip.classList.add('visible');
+    cpTip.classList.add('visible');      // must be visible before measuring
+    // cap:false — fixed-size form, capping its height would clip the buttons
+    placePopup(cpTip, cpToggle, 'left', 6, false);
     cpToggle.classList.add('open');
+  });
+
+  // position:fixed — cannot follow the toggle once the panel scrolls
+  window.addEventListener('scroll', () => {
+    if (cpTip?.classList.contains('visible')) closeCpTip();
+  }, { passive: true });
+  window.addEventListener('resize', () => {
+    if (cpTip?.classList.contains('visible')) closeCpTip();
   });
 
   // live color preview while picking
@@ -435,7 +438,7 @@ function initSettingsPanel() {
   });
 
   // browse buttons in settings
-  document.getElementById('gs-plugins-browse')?.addEventListener('click', () => browsePickAppend('file', document.getElementById('gs-plugins')));
-  document.getElementById('gs-themes-browse')?.addEventListener('click', () => browsePickAppend('file', document.getElementById('gs-themes')));
+  document.getElementById('gs-plugins-browse')?.addEventListener('click', () => browsePickAppend('file', document.getElementById('gs-plugins'), 'zip'));
+  document.getElementById('gs-themes-browse')?.addEventListener('click', () => browsePickAppend('file', document.getElementById('gs-themes'), 'zip'));
 }
 initSettingsPanel();

@@ -1,128 +1,83 @@
 <?php
+declare(strict_types=1);
+
 /**
- * WordPress Auto-Login Script
- * Automatically logs in as admin and redirects to wp-admin
+ * One-click WP Admin login.
+ *
+ * The login has to run on the site's own domain: WordPress sets host-only
+ * auth cookies, so cookies set while answering site-manager.test never reach
+ * my-site.test. So this script drops a one-shot login file into the site's
+ * root and redirects the browser to it. That file deletes itself on its first
+ * request, refuses to run once it is older than 60 seconds, logs in as the
+ * configured admin user (falling back to the first administrator) and
+ * redirects to wp-admin. No password is needed, so it keeps working after
+ * the site's admin password is changed.
  */
 
-// Get the site parameter
-$site = isset($_GET['site']) ? trim((string) $_GET['site']) : '';
-$site = preg_replace('/[^a-z0-9-]/i', '', $site);
-
-if (empty($site)) {
-    die('Site parameter is required');
-}
-
-// Locate the WordPress site path
-$root     = realpath(__DIR__ . '/..');
-$sitePath = '';
-$candidate = $root . DIRECTORY_SEPARATOR . $site;
-if (is_dir($candidate) && file_exists($candidate . '/wp-config.php')) {
-    $sitePath = realpath($candidate);
-} else {
-    $home = getenv('HOME') ?: '';
-    foreach ([$home . '/.config/valet/Sites', $home . '/.valet/Sites'] as $valetDir) {
-        if (!is_dir($valetDir)) continue;
-        $link = $valetDir . DIRECTORY_SEPARATOR . $site;
-        if (!is_link($link)) continue;
-        $real = realpath($link);
-        if ($real && is_dir($real) && file_exists($real . '/wp-config.php')) {
-            $sitePath = $real;
-            break;
-        }
-    }
-}
-
-if ($sitePath === '') {
-    die('Invalid WordPress site');
-}
-
-// Set the correct host so WordPress sets cookies for the target domain
-$targetHost = $site . '.test';
-$_SERVER['HTTP_HOST'] = $targetHost;
-$_SERVER['SERVER_NAME'] = $targetHost;
-
-// Include WordPress core
-define('WP_USE_THEMES', false);
-require_once($sitePath . '/wp-load.php');
-
-// Check if user is already logged in
-if (is_user_logged_in()) {
-    wp_redirect(admin_url());
-    exit;
-}
-
-// Auto-login credentials — read from site-manager settings, fall back to admin/admin
-$username = 'admin';
-$password = 'admin';
 require_once __DIR__ . '/app.php';
-$hubDb = new Database(DB_FILE);
-$wa    = $hubDb->getSettings()['wp_admin_config'] ?? [];
-if (!empty($wa['user']))     $username = $wa['user'];
-if (!empty($wa['password'])) $password = $wa['password'];
 
-// Prepare credentials
-$credentials = array(
-    'user_login'    => $username,
-    'user_password' => $password,
-    'remember'      => true
-);
+$fail = static function (string $msg, int $code = 404): never {
+    http_response_code($code);
+    $m = htmlspecialchars($msg, ENT_QUOTES, 'UTF-8');
+    echo "<!doctype html><meta charset=utf-8><title>WP Admin login</title>"
+       . "<body style=\"font:15px system-ui;display:grid;place-items:center;min-height:90vh;background:#ecedeb;color:#1c1d1b\">"
+       . "<p>{$m}</p></body>";
+    exit;
+};
 
-// Attempt to sign in
-$user = wp_signon($credentials, false);
+$root  = realpath(__DIR__ . '/..') ?: '';
+$site  = (string)($_GET['site'] ?? '');
+$entry = SiteScanner::entry($site, $root);
 
-if (is_wp_error($user)) {
-    // If login fails, redirect to manual login
-    $login_url = wp_login_url(admin_url());
-    ?>
-    <!doctype html>
-    <html lang="en">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>Auto-Login Failed</title>
-        <style>
-            body {
-                margin: 0;
-                min-height: 100vh;
-                display: grid;
-                place-items: center;
-                font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-                background: #f7f3eb;
-                color: #1f1d19;
-            }
-            .panel {
-                padding: 24px 28px;
-                border: 1px solid #e7dcc9;
-                border-radius: 18px;
-                background: #fffdf9;
-                box-shadow: 0 16px 36px rgba(74, 53, 33, 0.12);
-                text-align: center;
-            }
-            .error { color: #d63638; margin-bottom: 16px; }
-            .button {
-                display: inline-block;
-                padding: 10px 16px;
-                background: #0073aa;
-                color: white;
-                text-decoration: none;
-                border-radius: 4px;
-                margin-top: 12px;
-            }
-        </style>
-    </head>
-    <body>
-        <div class="panel">
-            <div class="error">Auto-login failed: <?php echo esc_html($user->get_error_message()); ?></div>
-            <p>Please log in manually:</p>
-            <a href="<?php echo esc_url($login_url); ?>" class="button">Go to Login Page</a>
-        </div>
-    </body>
-    </html>
-    <?php
+if ($entry === null || $entry['type'] !== 'wordpress') {
+    $fail('Site not found.');
+}
+
+$path = $entry['path'];
+if (!file_exists($path . '/wp-load.php')) {
+    header('Location: ' . $entry['url'] . '/wp-login.php');
     exit;
 }
 
-// Success! User is now logged in
-// Redirect to admin dashboard
-wp_redirect(admin_url());
+$db       = new Database(DB_FILE);
+$username = trim((string)($db->getSettings()['wp_admin_config']['user'] ?? '')) ?: 'admin';
+
+// Sweep login files abandoned by an earlier click that never arrived.
+foreach (glob($path . '/vsm-login-*.php') ?: [] as $old) {
+    if (time() - (int)@filemtime($old) > 60) @unlink($old);
+}
+
+$token = bin2hex(random_bytes(16));
+$name  = "vsm-login-{$token}.php";
+$user  = var_export($username, true);
+
+$code = <<<PHP
+<?php
+// One-shot login created by Site Manager. Self-deletes; expires after 60 s.
+\$__vsm_fresh = (time() - (int)@filemtime(__FILE__)) < 60;
+@unlink(__FILE__);
+if (!\$__vsm_fresh) { http_response_code(410); exit('This login link has expired.'); }
+
+require __DIR__ . '/wp-load.php';
+
+\$u = get_user_by('login', {$user});
+if (!\$u || !user_can(\$u, 'manage_options')) {
+    \$admins = get_users(['role' => 'administrator', 'number' => 1, 'orderby' => 'ID', 'order' => 'ASC']);
+    \$u = \$admins[0] ?? null;
+}
+if (!\$u) { wp_safe_redirect(wp_login_url(admin_url())); exit; }
+
+wp_set_current_user(\$u->ID);
+wp_set_auth_cookie(\$u->ID, true, is_ssl());
+do_action('wp_login', \$u->user_login, \$u);
+wp_safe_redirect(admin_url());
+exit;
+PHP;
+
+if (@file_put_contents($path . '/' . $name, $code) === false) {
+    $fail('Could not write the login file into the site folder.', 500);
+}
+
+header('Cache-Control: no-store');
+header('Location: ' . $entry['url'] . '/' . $name);
 exit;

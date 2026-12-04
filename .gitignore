@@ -4,3 +4,5 @@
 # IDEs
 .idea/
 .vscode/
+# Local data — settings (incl. DB/admin passwords), tasks, notes, DB snapshots
+Storage/

@@ -4,32 +4,45 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/app.php';
 
-$root = realpath(__DIR__ . '/..');
+$root = realpath(__DIR__ . '/..') ?: '';
 $db   = new Database(DB_FILE);
 
+const JSON_FLAGS = JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR;
+
 function ok(array $extra = []): never {
-    echo json_encode(['ok' => true, ...$extra]);
+    echo json_encode(['ok' => true, ...$extra], JSON_FLAGS);
     exit;
 }
 
 function fail(string $msg, int $code = 400): never {
     http_response_code($code);
-    echo json_encode(['ok' => false, 'error' => $msg]);
+    echo json_encode(['ok' => false, 'error' => $msg], JSON_FLAGS);
     exit;
 }
 
-$action = trim($_REQUEST['action'] ?? '');
-$body   = ($_SERVER['REQUEST_METHOD'] === 'POST')
-    ? (json_decode(file_get_contents('php://input'), true) ?? $_POST)
-    : [];
+// Any uncaught error (corrupt db.json, TypeError, …) still answers in JSON.
+set_exception_handler(static function (Throwable $e): void {
+    fail($e->getMessage() ?: get_class($e), 500);
+});
+
+$action = trim((string)($_REQUEST['action'] ?? ''));
+$body   = [];
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $decoded = json_decode((string)file_get_contents('php://input'), true);
+    $body    = is_array($decoded) ? $decoded : $_POST;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (session_status() === PHP_SESSION_NONE) session_start();
-    $tok = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($body['_csrf'] ?? '');
+    $tok = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ($body['_csrf'] ?? ''));
     if (!isset($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $tok)) {
         fail('Invalid CSRF token', 403);
     }
 }
+
+/** String field from the POST body (never an array). */
+$str = static fn(string $k, string $default = ''): string =>
+    is_scalar($body[$k] ?? null) ? trim((string)$body[$k]) : $default;
 
 switch ($action) {
 
@@ -65,10 +78,10 @@ switch ($action) {
         if (!$path) fail('Invalid site', 404);
         $log = $path . '/wp-content/debug.log';
         if (!file_exists($log)) ok(['exists' => false, 'content' => '', 'bytes' => 0, 'total_lines' => 0]);
-        $bytes = filesize($log);
-        $all   = file($log, FILE_IGNORE_NEW_LINES) ?: [];
-        $lines = array_slice($all, -300);
-        ok(['exists' => true, 'content' => implode("\n", $lines), 'bytes' => $bytes, 'total_lines' => count($all)]);
+        $bytes = (int)filesize($log);
+        // Tail without loading the whole file — debug.log can be gigabytes.
+        [$content, $total] = Fs::tail($log, 300);
+        ok(['exists' => true, 'content' => $content, 'bytes' => $bytes, 'total_lines' => $total]);
     }
 
     case 'clear_log': {
@@ -97,25 +110,42 @@ switch ($action) {
     case 'debug_status': {
         $path = SiteScanner::sitePath($_GET['site'] ?? '', $root);
         if (!$path) fail('Invalid site', 404);
-        [$out] = $platform->exec('wp config get WP_DEBUG_LOG', $path);
-        $val   = strtolower(trim($out));
-        ok(['enabled' => in_array($val, ['1', 'true'], true)]);
+        [$out, $code] = $platform->exec('wp config get WP_DEBUG_LOG', $path);
+        $val = strtolower(trim($out));
+        // WP_DEBUG_LOG may also hold a custom log path (a string) → enabled.
+        $enabled = $code === 0 && !in_array($val, ['', '0', 'false', 'null'], true);
+        ok(['enabled' => $enabled]);
     }
 
     case 'toggle_debug': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
         $path   = SiteScanner::sitePath($body['site'] ?? '', $root);
         if (!$path) fail('Invalid site', 404);
-        $enable = !empty($body['enable']);
+        $enable = filter_var($body['enable'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $flag   = $enable ? 'true' : 'false';
         $steps  = [];
-        $cmd1   = 'wp config set WP_DEBUG true --raw';
-        [$out1, $c1] = $platform->exec($cmd1, $path);
-        $steps[] = ['label' => 'Enable WP_DEBUG', 'ok' => $c1 === 0, 'cmd' => $cmd1, 'output' => trim($out1)];
-        $cmd2   = "wp config set WP_DEBUG_LOG {$flag} --raw";
-        [$out2, $c2] = $platform->exec($cmd2, $path);
-        $steps[] = ['label' => "Set WP_DEBUG_LOG {$flag}", 'ok' => $c2 === 0, 'cmd' => $cmd2, 'output' => trim($out2)];
-        ok(['enabled' => $enable, 'code' => $c2, 'steps' => $steps]);
+        $allOk  = true;
+        // Turning debug off turns WP_DEBUG off too — otherwise notices keep
+        // printing on the front end after "disable".
+        $cmds = [
+            "Set WP_DEBUG {$flag}"     => "wp config set WP_DEBUG {$flag} --raw --type=constant",
+            "Set WP_DEBUG_LOG {$flag}" => "wp config set WP_DEBUG_LOG {$flag} --raw --type=constant",
+        ];
+        if ($enable) {
+            // Log to the file without printing notices into pages.
+            $cmds['Set WP_DEBUG_DISPLAY false'] = 'wp config set WP_DEBUG_DISPLAY false --raw --type=constant';
+        }
+        foreach ($cmds as $label => $cmd) {
+            [$out, $c] = $platform->exec($cmd, $path);
+            $steps[] = ['label' => $label, 'ok' => $c === 0, 'cmd' => $cmd, 'output' => trim($out)];
+            $allOk = $allOk && $c === 0;
+        }
+        if (!$allOk) {
+            http_response_code(500);
+            echo json_encode(['ok' => false, 'error' => 'Could not update wp-config.php', 'steps' => $steps], JSON_FLAGS);
+            exit;
+        }
+        ok(['enabled' => $enable, 'steps' => $steps]);
     }
 
     // ── Terminal launchers ────────────────────────────────────────────────
@@ -194,43 +224,41 @@ switch ($action) {
     // ── Delete site ───────────────────────────────────────────────────────
     case 'delete_site': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
-        $path = SiteScanner::sitePath($body['site'] ?? '', $root);
+        $siteName = $str('site');
+        $path     = SiteScanner::sitePath($siteName, $root);
         if (!$path) fail('Invalid site', 404);
-        $siteName = basename($path);
         $steps    = [];
+        $sudoPass = $str('sudo_pass');
 
-        $sudoPass = trim($body['sudo_pass'] ?? '');
-
-        // Check if site lives in a parked directory (no unlink needed)
-        $valetCfg    = json_decode(@file_get_contents($platform->valetConfigFile()) ?: '{}', true);
-        $parkedPaths = array_filter(array_map('realpath', $valetCfg['paths'] ?? []));
-        $isParked    = in_array(realpath(dirname($path)), $parkedPaths, true);
-
-        // Drop WordPress database before removing files
+        // Drop the WordPress database first. If that fails for any reason
+        // other than "already gone", stop: deleting wp-config.php would
+        // orphan the database with no record of its name.
         if (file_exists($path . '/wp-config.php')) {
             [$dbOut, $dbCode] = $platform->exec('wp db drop --yes', $path);
-            $steps[] = ['label' => 'Drop database', 'ok' => $dbCode === 0, 'cmd' => 'wp db drop --yes', 'output' => trim($dbOut)];
+            $gone = $dbCode !== 0 && preg_match("/Unknown database|doesn't exist|database exists/i", $dbOut);
+            $steps[] = ['label' => 'Drop database', 'ok' => $dbCode === 0 || $gone, 'cmd' => 'wp db drop --yes', 'output' => trim($dbOut)];
+            if ($dbCode !== 0 && !$gone) {
+                ok(['ok' => false, 'error' => 'Could not drop the database — site files were left untouched.', 'steps' => $steps]);
+            }
         }
-        // Valet/Herd unlink
-        if ($isParked) {
-            $steps[] = ['label' => 'Unlink', 'ok' => true, 'cmd' => 'skipped — parent directory is parked', 'output' => ''];
-        } else {
+
+        // Valet/Herd unlink — only for linked sites; parked ones vanish with the folder.
+        $linked = array_key_exists($siteName, SiteScanner::valetSites());
+        if ($linked) {
             $unlinkCmd = $platform->valetBin() . ' unlink ' . escapeshellarg($siteName);
             [$uOut, $uCode] = $platform->exec($unlinkCmd, $path, $sudoPass);
             $steps[] = ['label' => 'Unlink', 'ok' => $uCode === 0, 'cmd' => $unlinkCmd, 'output' => trim($uOut)];
+        } else {
+            $steps[] = ['label' => 'Unlink', 'ok' => true, 'cmd' => 'skipped — site is served from a parked directory', 'output' => ''];
         }
-        // Remove directory
-        function rm_rf(string $dir): void {
-            if (!is_dir($dir)) { @unlink($dir); return; }
-            foreach (scandir($dir) as $item) {
-                if ($item === '.' || $item === '..') continue;
-                rm_rf($dir . DIRECTORY_SEPARATOR . $item);
-            }
-            rmdir($dir);
-        }
-        rm_rf($path);
-        $steps[] = ['label' => 'Remove site files', 'ok' => true, 'cmd' => "rm -rf {$path}", 'output' => ''];
-        ok(['steps' => $steps]);
+
+        // Remove files. Symlinks inside the site are removed as links; their
+        // targets (e.g. a plugin repo linked into wp-content/plugins) survive.
+        $removed = Fs::remove($path);
+        $steps[] = ['label' => 'Remove site files', 'ok' => $removed, 'cmd' => "rm -rf {$path}", 'output' => $removed ? '' : 'Some files could not be removed (permissions?)'];
+
+        $db->unarchiveSite($siteName);
+        ok(['ok' => $removed, 'steps' => $steps] + ($removed ? [] : ['error' => 'Some files could not be removed']));
     }
 
     // ── Create site ───────────────────────────────────────────────────────
@@ -260,20 +288,31 @@ switch ($action) {
         $sitePath  = $parentDir . DIRECTORY_SEPARATOR . $name;
 
         if (is_dir($sitePath)) fail('Site already exists', 409);
+        // A same-named site elsewhere (another parked dir or a link) would
+        // collide on the same .test host name.
+        if (SiteScanner::sitePath($name, $root) !== false) fail("A site called {$name} already exists", 409);
 
-        $sudoPass = trim($body['sudo_pass'] ?? '');
-
-        // Determine if parent is already a parked path (no link step needed)
-        $valetCfg    = json_decode(@file_get_contents($platform->valetConfigFile()) ?: '{}', true);
-        $parkedPaths = array_filter(array_map('realpath', $valetCfg['paths'] ?? []));
-        $isParked    = in_array(realpath($parentDir), $parkedPaths, true);
+        $sudoPass = $str('sudo_pass');
+        $isParked = is_parked_dir($platform, $parentDir);
 
         $steps = [];
         $step  = function(string $label, bool $ok, string $cmd = '', string $out = '') use (&$steps): void {
             $steps[] = ['label' => $label, 'ok' => $ok, 'cmd' => $cmd, 'output' => trim($out)];
         };
 
-        if (!mkdir($sitePath, 0755, true)) {
+        // Undo a half-finished create so the same name can simply be retried.
+        $dbCreated = false;
+        $rollback  = function (string $error) use (&$steps, &$dbCreated, $platform, $sitePath, $step): never {
+            if ($dbCreated) {
+                [$o, $c] = $platform->exec('wp db drop --yes', $sitePath);
+                $step('Rollback: drop database', $c === 0, 'wp db drop --yes', $o);
+            }
+            $removed = Fs::remove($sitePath);
+            $step('Rollback: remove folder', $removed, "rm -rf {$sitePath}");
+            ok(['ok' => false, 'error' => $error, 'steps' => $steps]);
+        };
+
+        if (!@mkdir($sitePath, 0755, true)) {
             $step('Create directory', false, "mkdir -p {$sitePath}", 'mkdir failed');
             ok(['ok' => false, 'error' => 'mkdir failed', 'steps' => $steps]);
         }
@@ -285,10 +324,13 @@ switch ($action) {
                 $tree = json_decode($structure, true);
                 if (!is_array($tree)) {
                     $step('Parse folder structure', false, '', 'Invalid JSON');
-                    ok(['ok' => false, 'error' => 'Invalid JSON structure', 'steps' => $steps]);
+                    $rollback('Invalid JSON structure');
                 }
                 function build_tree(string $base, array $tree): void {
                     foreach ($tree as $itemName => $val) {
+                        // Names only — no "../" escaping out of the new site.
+                        $itemName = basename(str_replace('\\', '/', (string)$itemName));
+                        if ($itemName === '' || $itemName === '.' || $itemName === '..') continue;
                         $p = $base . DIRECTORY_SEPARATOR . $itemName;
                         if (is_array($val)) { @mkdir($p, 0755, true); build_tree($p, $val); }
                         else { @file_put_contents($p, ''); }
@@ -329,9 +371,15 @@ switch ($action) {
         $dbName = str_replace('-', '_', $name);
         $url    = 'http://' . $name . '.test';
 
+        // Never adopt (and later drop on delete) a database that belongs to someone else.
+        if (db_exists($platform, $dbName, $dbHost, $dbUser, $dbPass)) {
+            $step('Check database name', false, "SHOW DATABASES LIKE '{$dbName}'", "Database {$dbName} already exists");
+            $rollback("Database {$dbName} already exists — pick another site name or drop that database first");
+        }
+
         [$out, $code] = $platform->exec('wp core download', $sitePath);
         $step('Download WordPress', $code === 0, 'wp core download', $out);
-        if ($code !== 0) ok(['ok' => false, 'error' => 'Core download failed', 'steps' => $steps]);
+        if ($code !== 0) $rollback('Core download failed');
 
         $cfgCmd = sprintf(
             'wp config create --dbname=%s --dbuser=%s --dbpass=%s --dbhost=%s --skip-check',
@@ -339,12 +387,13 @@ switch ($action) {
             escapeshellarg($dbPass), escapeshellarg($dbHost)
         );
         [$out, $code] = $platform->exec($cfgCmd, $sitePath);
-        $step('Create wp-config.php', $code === 0, $cfgCmd, $out);
-        if ($code !== 0) ok(['ok' => false, 'error' => 'Config failed', 'steps' => $steps]);
+        $step('Create wp-config.php', $code === 0, 'wp config create --dbname=' . $dbName . ' …', $out);
+        if ($code !== 0) $rollback('Config failed');
 
         [$out, $code] = $platform->exec('wp db create', $sitePath);
         $step('Create database', $code === 0, 'wp db create', $out);
-        if ($code !== 0) ok(['ok' => false, 'error' => 'DB creation failed', 'steps' => $steps]);
+        if ($code !== 0) $rollback('DB creation failed');
+        $dbCreated = true;
 
         $installCmd = sprintf(
             'wp core install --url=%s --title=%s --admin_user=%s --admin_password=%s --admin_email=%s --skip-email',
@@ -352,8 +401,8 @@ switch ($action) {
             escapeshellarg($adminUser), escapeshellarg($adminPass), escapeshellarg($adminEmail)
         );
         [$out, $code] = $platform->exec($installCmd, $sitePath);
-        $step('Install WordPress', $code === 0, $installCmd, $out);
-        if ($code !== 0) ok(['ok' => false, 'error' => 'Install failed', 'steps' => $steps]);
+        $step('Install WordPress', $code === 0, 'wp core install --url=' . $url . ' …', $out);
+        if ($code !== 0) $rollback('Install failed');
 
         foreach ($plugins as $plugin) {
             $pCmd = 'wp plugin install ' . escapeshellarg($plugin) . ' --activate';
@@ -375,7 +424,7 @@ switch ($action) {
             $step('Link', $code === 0, $vlinkCmd2, trim($out));
         }
 
-        ok(['ok' => true, 'steps' => $steps, 'url' => $url, 'admin_url' => APP_URL . '/login.php?site='.rawurlencode($name)]);
+        ok(['ok' => true, 'steps' => $steps, 'url' => $url, 'admin_url' => APP_URL . '/auto-login.php?site=' . rawurlencode($name)]);
     }
 
     // ── Open in file browser (Finder / Explorer) ─────────────────────────
@@ -407,18 +456,35 @@ switch ($action) {
 
     // ── Native folder picker ──────────────────────────────────────────────
     case 'pick_path': {
+        $type = ($_REQUEST['type'] ?? 'folder') === 'file' ? 'file' : 'folder';
+
+        if ($type === 'file') {
+            // Comma-separated extension whitelist for the dialog; '*' = any file
+            $extRaw = trim((string)($_REQUEST['ext'] ?? 'zip'));
+            $exts   = [];
+            if ($extRaw !== '' && $extRaw !== '*') {
+                foreach (explode(',', $extRaw) as $e) {
+                    $e = preg_replace('/[^a-z0-9]/', '', strtolower(trim($e)));
+                    if ($e !== '') $exts[] = $e;
+                }
+            }
+            $paths = $platform->pickFiles($exts);
+            if (!$paths) ok(['path' => null, 'paths' => [], 'cancelled' => true]);
+            ok(['path' => $paths[0], 'paths' => $paths]);
+        }
+
         $result = $platform->pickFolder();
-        if ($result === null) ok(['path' => null, 'cancelled' => true]);
-        ok(['path' => $result]);
+        if ($result === null) ok(['path' => null, 'paths' => [], 'cancelled' => true]);
+        ok(['path' => $result, 'paths' => [$result]]);
     }
 
     case 'toggle_ssl': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
         set_time_limit(0);
-        $name     = trim($body['name']     ?? '');
-        $secure   = !empty($body['secure']);
-        $sudoPass = trim($body['sudo_pass'] ?? '');
-        if ($name === '') fail('Missing name');
+        $name     = $str('name');
+        $secure   = filter_var($body['secure'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $sudoPass = $str('sudo_pass');
+        if (SiteScanner::sitePath($name, $root) === false) fail('Invalid site', 404);
         $verb = $secure ? 'secure' : 'unsecure';
         $cmd  = $platform->valetBin() . ' ' . $verb . ' ' . escapeshellarg($name);
         [$out, $code] = $platform->exec($cmd, APP_DIR, $sudoPass);
@@ -429,8 +495,9 @@ switch ($action) {
 
     case 'toggle_archive': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
-        $name    = trim($body['name']    ?? '');
-        $archive = (bool)($body['archive'] ?? true);
+        $name    = preg_replace('/[^a-z0-9_-]/i', '', $str('name'));
+        // filter_var: the string "false" must mean false, not (bool)"false" === true.
+        $archive = filter_var($body['archive'] ?? true, FILTER_VALIDATE_BOOLEAN);
         if ($name === '') fail('Missing name');
         if ($archive) $db->archiveSite($name);
         else          $db->unarchiveSite($name);
@@ -442,7 +509,7 @@ switch ($action) {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
         $site = preg_replace('/[^a-z0-9_-]/i', '', $body['site'] ?? '');
         if ($site === '') fail('Site required');
-        $text = substr(trim($body['text'] ?? ''), 0, 2000);
+        $text = mb_substr($str('text'), 0, 2000);
         $db->saveNote($site, $text);
         ok(['text' => $text]);
     }
@@ -459,7 +526,9 @@ switch ($action) {
         if (!$path) fail('Invalid site', 404);
 
         [$wpVer]  = $platform->exec('wp core version', $path);
-        [$phpVer] = $platform->exec('php -r "echo PHP_VERSION;"', $path);
+        // The version Valet serves the site with (isolation-aware), not the CLI's.
+        $phpVer   = $platform->sitePhp(basename($path))
+                 ?? $platform->exec('php -r "echo PHP_MAJOR_VERSION.\'.\'.PHP_MINOR_VERSION;"', $path)[0];
         [$dbSize] = $platform->exec('wp db size --size_format=mb', $path);
         [$theme]  = $platform->exec('wp theme list --status=active --field=name', $path);
         [$blog]   = $platform->exec('wp option get blogname', $path);
@@ -497,11 +566,14 @@ switch ($action) {
         $allowed = ['WP_DEBUG','WP_DEBUG_LOG','SCRIPT_DEBUG','SAVEQUERIES','DISALLOW_FILE_EDIT','WP_POST_REVISIONS'];
         if (!in_array($flag, $allowed, true)) fail('Flag not allowed');
 
-        if (is_bool($value) || in_array($value, [true, false, 'true', 'false', 1, 0], true)) {
-            $raw  = (filter_var($value, FILTER_VALIDATE_BOOLEAN)) ? 'true' : 'false';
-            $cmd  = "wp config set {$flag} {$raw} --raw";
+        if ($flag === 'WP_POST_REVISIONS' && is_numeric($value) && !is_bool($value)) {
+            // A count: 1 must stay 1 (keep one revision), not become true (= unlimited).
+            $cmd = 'wp config set WP_POST_REVISIONS ' . max(0, (int)$value) . ' --raw --type=constant';
+        } elseif (is_bool($value) || in_array($value, ['true', 'false', 1, 0, '1', '0'], true)) {
+            $raw = filter_var($value, FILTER_VALIDATE_BOOLEAN) ? 'true' : 'false';
+            $cmd = "wp config set {$flag} {$raw} --raw --type=constant";
         } else {
-            $cmd  = 'wp config set ' . $flag . ' ' . escapeshellarg((string)$value);
+            $cmd = 'wp config set ' . $flag . ' ' . escapeshellarg((string)$value) . ' --type=constant';
         }
         [$out, $code] = $platform->exec($cmd, $path);
         if ($code !== 0) fail(trim($out) ?: 'Failed to set flag');
@@ -509,32 +581,42 @@ switch ($action) {
     }
 
     // ── PHP Version ───────────────────────────────────────────────────────
+    case 'card_meta': {
+        // Slower card facts (active theme, DB size, last activity); cached 5 min.
+        $site = (string)($_GET['site'] ?? '');
+        $path = SiteScanner::sitePath($site, $root);
+        if (!$path) fail('Invalid site', 404);
+        $type = is_file($path . '/wp-config.php') || is_dir($path . '/wp-includes') ? 'wordpress' : 'static';
+        ok(SiteMeta::slow($site, $path, $type, !empty($_GET['fresh'])));
+    }
+
     case 'php_version': {
         $path = SiteScanner::sitePath($_GET['site'] ?? '', $root);
         if (!$path) fail('Invalid site', 404);
-        [$ver] = $platform->exec('php -r "echo PHP_MAJOR_VERSION.\'.\'.PHP_MINOR_VERSION;"', $path);
-        ok(['version' => trim($ver)]);
+        // Isolation-aware: what Valet/Herd actually serves this site with.
+        $ver = $platform->sitePhp(basename($path));
+        if ($ver === null) {
+            [$ver] = $platform->exec('php -r "echo PHP_MAJOR_VERSION.\'.\'.PHP_MINOR_VERSION;"', $path);
+        }
+        ok(['version' => trim((string)$ver)]);
     }
 
     case 'available_php': {
-        [$list] = $platform->exec('ls /opt/homebrew/Cellar/ 2>/dev/null | grep -E "^php(@[0-9.]+)?$"', APP_DIR);
-        $versions = [];
-        foreach (array_filter(explode("\n", trim($list))) as $item) {
-            $versions[] = preg_replace('/^php@?/', '', trim($item)) ?: 'latest';
-        }
-        sort($versions);
-        ok(['versions' => $versions]);
+        // [ { id: 'default' | 'X.Y', label: '…' }, … ]
+        ok(['versions' => $platform->availablePhp()]);
     }
 
     case 'set_php_version': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
-        $site = trim($body['site'] ?? '');
-        $ver  = preg_replace('/[^0-9.]/', '', $body['version'] ?? '');
-        if ($site === '' || $ver === '') fail('Invalid payload');
-        $cmd = $platform->valetBin() . ' isolate php@' . $ver . ' --site=' . escapeshellarg($site);
-        [$out, $code] = $platform->exec($cmd, APP_DIR);
+        $site = $str('site');
+        $id   = $str('version');
+        if (SiteScanner::sitePath($site, $root) === false) fail('Invalid site', 404);
+        $ids = array_column($platform->availablePhp(), 'id');
+        if (!in_array($id, $ids, true)) fail('Unknown PHP version');
+        $cmd = $platform->phpSwitchCommand($site, $id);
+        [$out, $code] = $platform->exec($cmd, APP_DIR, $str('sudo_pass'));
         if ($code !== 0) fail(trim($out) ?: 'Failed to set PHP version');
-        ok(['version' => $ver]);
+        ok(['version' => $platform->sitePhp($site) ?? $id]);
     }
 
     // ── DB Snapshots ──────────────────────────────────────────────────────
@@ -566,9 +648,8 @@ switch ($action) {
         $snapDir = APP_DIR . '/Storage/snapshots/' . $site;
         if (!is_dir($snapDir)) mkdir($snapDir, 0755, true);
         $file    = $snapDir . '/' . $label . '.sql';
-        $cmd     = 'wp db export ' . escapeshellarg($file) . ' --add-drop-table';
-        [$out, $code] = $platform->exec($cmd, $path);
-        if ($code !== 0) fail(trim($out) ?: 'Export failed');
+        [$out, $code] = db_export($platform, $file, $path);
+        if ($code !== 0) { @unlink($file); fail(trim($out) ?: 'Export failed'); }
         ok(['name' => $label, 'size' => filesize($file), 'created' => filemtime($file)]);
     }
 
@@ -580,8 +661,7 @@ switch ($action) {
         $name    = preg_replace('/[^a-z0-9_-]/i', '-', trim($body['name'] ?? ''));
         $file    = APP_DIR . '/Storage/snapshots/' . $site . '/' . $name . '.sql';
         if (!file_exists($file)) fail('Snapshot not found', 404);
-        $cmd = 'wp db import ' . escapeshellarg($file);
-        [$out, $code] = $platform->exec($cmd, $path);
+        [$out, $code] = db_import($platform, $file, $path);
         if ($code !== 0) fail(trim($out) ?: 'Import failed');
         ok();
     }
@@ -599,19 +679,21 @@ switch ($action) {
     // ── Clone Site ────────────────────────────────────────────────────────
     case 'clone_site': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
-        $srcPath = SiteScanner::sitePath($body['source'] ?? '', $root);
+        $srcName = $str('source');
+        $srcPath = SiteScanner::sitePath($srcName, $root);
         if (!$srcPath) fail('Source site not found', 404);
+        $isWp = SiteScanner::detectType($srcPath) === 'wordpress';
 
-        $newName = preg_replace('/[^a-z0-9-]/', '', strtolower($body['name'] ?? ''));
+        $newName = preg_replace('/[^a-z0-9-]/', '', strtolower($str('name')));
         if ($newName === '' || strlen($newName) > 60) fail('Invalid site name');
 
-        $parentDir = realpath(dirname($srcPath));
+        $parentDir = realpath(dirname($srcPath)) ?: $root;
         $dstPath   = $parentDir . DIRECTORY_SEPARATOR . $newName;
-        if (is_dir($dstPath)) fail('A site with that name already exists', 409);
+        if (is_dir($dstPath) || SiteScanner::sitePath($newName, $root) !== false) {
+            fail('A site with that name already exists', 409);
+        }
 
-        $sudoPass = trim($body['sudo_pass'] ?? '');
-        $srcName  = basename($srcPath);
-        $srcUrl   = 'http://' . $srcName . '.test';
+        $sudoPass = $str('sudo_pass');
         $dstUrl   = 'http://' . $newName . '.test';
 
         $steps = [];
@@ -619,71 +701,91 @@ switch ($action) {
             $steps[] = ['label' => $label, 'ok' => $ok, 'cmd' => $cmd, 'output' => trim($out)];
         };
 
-        // Copy files
-        $cloneDir = function(string $src, string $dst) use (&$cloneDir): void {
-            if (!is_dir($dst)) mkdir($dst, 0755, true);
-            $items = array_diff(scandir($src) ?: [], ['.', '..']);
-            foreach ($items as $item) {
-                $s = $src . DIRECTORY_SEPARATOR . $item;
-                $d = $dst . DIRECTORY_SEPARATOR . $item;
-                if (is_dir($s)) $cloneDir($s, $d);
-                else @copy($s, $d);
+        $dbCreated = false;
+        $tmpDump   = '';
+        $rollback  = function (string $error) use (&$steps, &$dbCreated, &$tmpDump, $platform, $dstPath, $step): never {
+            if ($tmpDump !== '') @unlink($tmpDump);
+            if ($dbCreated) {
+                [$o, $c] = $platform->exec('wp db drop --yes', $dstPath);
+                $step('Rollback: drop clone database', $c === 0, 'wp db drop --yes', $o);
             }
+            $removed = Fs::remove($dstPath);
+            $step('Rollback: remove clone folder', $removed, "rm -rf {$dstPath}");
+            ok(['ok' => false, 'error' => $error, 'steps' => $steps]);
         };
-        $cloneDir($srcPath, $dstPath);
-        $step('Copy files', is_dir($dstPath), "cp -r {$srcPath} {$dstPath}");
 
-        // Update wp-config.php DB name
-        $dbName = str_replace('-', '_', $newName);
-        $wpConfig = $dstPath . '/wp-config.php';
-        if (file_exists($wpConfig)) {
-            $cfg = file_get_contents($wpConfig);
-            $cfg = preg_replace(
-                "/define\s*\(\s*'DB_NAME'\s*,\s*'[^']+'\s*\)/",
-                "define( 'DB_NAME', '{$dbName}' )",
-                $cfg
-            );
-            file_put_contents($wpConfig, $cfg);
-            $step('Update wp-config DB_NAME', true, "sed DB_NAME → {$dbName}");
+        // Copy files — symlinks are recreated, never followed.
+        $copied = Fs::copy($srcPath, $dstPath);
+        $step('Copy files', $copied, "cp -R {$srcPath} {$dstPath}", $copied ? '' : 'Some files could not be copied');
+        if (!$copied) $rollback('Copying files failed');
+
+        if ($isWp) {
+            // Point the clone at its own database — through WP-CLI, and then
+            // VERIFIED. If this were to silently fail, every later step would
+            // run against the SOURCE database.
+            $dbName = str_replace('-', '_', $newName);
+            [$srcDb]      = $platform->exec('wp config get DB_NAME', $srcPath);
+            [$out, $code] = $platform->exec('wp config set DB_NAME ' . escapeshellarg($dbName) . ' --type=constant', $dstPath);
+            [$now]        = $platform->exec('wp config get DB_NAME', $dstPath);
+            $pointed = $code === 0 && trim($now) === $dbName && trim($now) !== trim($srcDb);
+            $step('Point wp-config at ' . $dbName, $pointed, "wp config set DB_NAME {$dbName}", $pointed ? '' : ($out ?: "DB_NAME is still '" . trim($now) . "'"));
+            if (!$pointed) $rollback('Could not change DB_NAME in the clone\'s wp-config.php');
+
+            // Hard-coded WP_HOME / WP_SITEURL in wp-config.php.
+            $cfgFile = $dstPath . '/wp-config.php';
+            $cfg     = (string)file_get_contents($cfgFile);
+            $newCfg  = str_replace('//' . $srcName . '.test', '//' . $newName . '.test', $cfg);
+            if ($newCfg !== $cfg) {
+                file_put_contents($cfgFile, $newCfg);
+                $step('Update URLs in wp-config.php', true, "{$srcName}.test → {$newName}.test");
+            }
+
+            // Refuse to import into a database that already exists.
+            [, $exists] = $platform->exec('wp db query "SELECT 1" --skip-column-names', $dstPath);
+            if ($exists === 0) {
+                $step('Check database name', false, '', "Database {$dbName} already exists");
+                $rollback("Database {$dbName} already exists — pick another name or drop it first");
+            }
+
+            [$out, $code] = $platform->exec('wp db create', $dstPath);
+            $step('Create database ' . $dbName, $code === 0, 'wp db create', $out);
+            if ($code !== 0) $rollback('DB create failed');
+            $dbCreated = true;
+
+            $tmpDump = (string)tempnam(sys_get_temp_dir(), 'vsm_clone_');
+            [$out, $code] = db_export($platform, $tmpDump, $srcPath);
+            $step('Export source DB', $code === 0, 'wp db export', $out);
+            if ($code !== 0) $rollback('DB export failed');
+
+            [$out, $code] = db_import($platform, $tmpDump, $dstPath);
+            $step('Import into ' . $dbName, $code === 0, 'wp db import', $out);
+            @unlink($tmpDump);
+            $tmpDump = '';
+            if ($code !== 0) $rollback('DB import failed');
+
+            // Replace the host in every form: http, https and JSON-escaped
+            // (http:\/\/site.test — page builders such as Divi store these).
+            foreach ([
+                ['//' . $srcName . '.test',   '//' . $newName . '.test'],
+                ['\/\/' . $srcName . '.test', '\/\/' . $newName . '.test'],
+            ] as [$from, $to]) {
+                $srCmd = 'wp search-replace ' . escapeshellarg($from) . ' ' . escapeshellarg($to) . ' --all-tables-with-prefix --precise';
+                [$out, $code] = $platform->exec($srCmd, $dstPath);
+                $step("Search-replace {$from}", $code === 0, $srCmd, $code === 0 ? '' : $out);
+            }
+
+            // The clone has no certificate yet: serve it over http (path kept).
+            foreach (['home', 'siteurl'] as $opt) {
+                [$v, $c] = $platform->exec("wp option get {$opt}", $dstPath);
+                $v = trim($v);
+                if ($c === 0 && str_starts_with($v, 'https://' . $newName . '.test')) {
+                    $platform->exec("wp option update {$opt} " . escapeshellarg('http://' . substr($v, 8)), $dstPath);
+                }
+            }
         }
 
-        // Create and import DB
-        $sDb    = $db->getSettings();
-        $dc     = $sDb['db_config'] ?? [];
-        $dbHost = trim($dc['host'] ?? '') ?: '127.0.0.1';
-        $dbUser = trim($dc['user'] ?? '') ?: 'root';
-        $dbPass = trim($dc['password'] ?? '');
-
-        $tmpDump = sys_get_temp_dir() . '/vsm_clone_' . $newName . '.sql';
-        $expCmd  = 'wp db export ' . escapeshellarg($tmpDump) . ' --add-drop-table';
-        [$out, $code] = $platform->exec($expCmd, $srcPath);
-        $step('Export source DB', $code === 0, $expCmd, $out);
-        if ($code !== 0) ok(['ok' => false, 'error' => 'DB export failed', 'steps' => $steps]);
-
-        $passArg = $dbPass !== '' ? '-p' . escapeshellarg($dbPass) : '';
-        $createCmd = sprintf('mysql -h%s -u%s %s -e %s',
-            escapeshellarg($dbHost), escapeshellarg($dbUser), $passArg,
-            escapeshellarg("CREATE DATABASE IF NOT EXISTS `{$dbName}`")
-        );
-        [$out, $code] = $platform->exec($createCmd, APP_DIR);
-        $step('Create target DB', $code === 0, "mysql … CREATE DATABASE {$dbName}", $out);
-        if ($code !== 0) ok(['ok' => false, 'error' => 'DB create failed', 'steps' => $steps]);
-
-        $impCmd = 'wp db import ' . escapeshellarg($tmpDump);
-        [$out, $code] = $platform->exec($impCmd, $dstPath);
-        $step('Import DB', $code === 0, $impCmd, $out);
-        @unlink($tmpDump);
-        if ($code !== 0) ok(['ok' => false, 'error' => 'DB import failed', 'steps' => $steps]);
-
-        // Search-replace URLs
-        $srCmd = "wp search-replace " . escapeshellarg($srcUrl) . " " . escapeshellarg($dstUrl);
-        [$out, $code] = $platform->exec($srCmd, $dstPath);
-        $step('Search-replace URLs', $code === 0, $srCmd, $out);
-
         // Valet link
-        $valetCfg    = json_decode(@file_get_contents($platform->valetConfigFile()) ?: '{}', true);
-        $parkedPaths = array_filter(array_map('realpath', $valetCfg['paths'] ?? []));
-        $isParked    = in_array(realpath($parentDir), $parkedPaths, true);
+        $isParked = is_parked_dir($platform, $parentDir);
         if ($isParked) {
             $step('Link', true, 'skipped — parent directory is parked', '');
         } else {
@@ -693,6 +795,206 @@ switch ($action) {
         }
 
         ok(['ok' => true, 'steps' => $steps, 'url' => $dstUrl]);
+    }
+
+    // ── Site export / import (SiteArchive, run as a background job) ───────
+    case 'archive_list': {
+        ok(['exports' => array_map(fn($x) => array_diff_key($x, ['path' => 1]), SiteArchive::list()),
+            'dir'     => SiteArchive::dir()]);
+    }
+
+    case 'archive_export': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $sites = [];
+        foreach ((array)($body['sites'] ?? []) as $s) {
+            if (!is_string($s) || SiteScanner::sitePath($s, $root) === false) fail('Unknown site: ' . (is_string($s) ? $s : '?'), 404);
+            $sites[] = $s;
+        }
+        $sites = array_values(array_unique($sites));
+        if (!$sites) fail('Choose at least one site');
+
+        $token = bin2hex(random_bytes(8));
+        file_put_contents(Setup::jobDir() . DIRECTORY_SEPARATOR . $token . '.args.json', json_encode([
+            'op'      => 'export',
+            'sites'   => $sites,
+            'options' => [
+                'skip_dev'   => filter_var($body['skip_dev'] ?? true, FILTER_VALIDATE_BOOLEAN),
+                'skip_cache' => filter_var($body['skip_cache'] ?? true, FILTER_VALIDATE_BOOLEAN),
+            ],
+        ]));
+        $cmd = escapeshellarg(SiteArchive::phpCli()) . ' ' . escapeshellarg(APP_DIR . '/includes/site-archive-cli.php') . ' ' . $token;
+        ok(['job' => Setup::startJob('export', $cmd), 'token' => $token]);
+    }
+
+    case 'archive_inspect': {
+        $file    = (string)($_GET['file'] ?? '');
+        $archive = $file !== '' ? SiteArchive::savedFile($file) : SiteArchive::archivePath((string)($_GET['path'] ?? ''));
+        if ($archive === null) fail('Choose a .tar.gz export', 404);
+        $m = SiteArchive::readManifest($archive);
+        if ($m === null) fail('This file is not a Site Manager export');
+
+        $orig = preg_replace('/[^a-z0-9-]/', '', strtolower((string)($m['site']['name'] ?? 'site'))) ?: 'site';
+        $name = $orig;
+        for ($i = 2; SiteScanner::sitePath($name, $root) !== false || is_dir($root . DIRECTORY_SEPARATOR . $name); $i++) {
+            $name = $orig . '-' . $i;
+        }
+        $origParent = dirname((string)($m['site']['path'] ?? ''));
+        $nsd        = $db->getSettings()['new_site_default'] ?? [];
+        $parent     = is_dir($origParent) ? $origParent
+                    : ((is_dir((string)($nsd['wp_parent_dir'] ?? '')) ? $nsd['wp_parent_dir'] : $root));
+
+        ok([
+            'archive'  => $archive,
+            'size'     => filesize($archive),
+            'manifest' => $m,
+            'name'     => $name,
+            'parent'   => $parent,
+            'existing' => SiteScanner::sitePath($orig, $root) !== false ? $orig : null,
+        ]);
+    }
+
+    case 'archive_import': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $archive = SiteArchive::archivePath($str('archive'));
+        if ($archive === null) fail('Archive not found', 404);
+        $name = $str('name');
+        if (!preg_match('/^[a-z0-9-]{1,60}$/', $name)) fail('Use lowercase letters, numbers and dashes for the name');
+        $mode = $str('mode') === 'replace' ? 'replace' : 'copy';
+        $exists = SiteScanner::sitePath($name, $root) !== false;
+        if ($mode === 'copy' && $exists) fail("A site called {$name} already exists", 409);
+        if ($mode === 'replace' && !$exists) fail("There is no site called {$name} to replace", 404);
+
+        $token = bin2hex(random_bytes(8));
+        file_put_contents(Setup::jobDir() . DIRECTORY_SEPARATOR . $token . '.args.json', json_encode([
+            'op' => 'import', 'archive' => $archive, 'name' => $name, 'parent' => $str('parent'), 'mode' => $mode,
+        ]));
+        $cmd = escapeshellarg(SiteArchive::phpCli()) . ' ' . escapeshellarg(APP_DIR . '/includes/site-archive-cli.php') . ' ' . $token;
+        ok(['job' => Setup::startJob('import', $cmd, $str('sudo_pass')), 'token' => $token]);
+    }
+
+    case 'archive_job': {
+        $st = Setup::jobStatus((string)($_GET['job'] ?? ''));
+        if ($st === null) fail('Unknown job', 404);
+        $token = (string)($_GET['token'] ?? '');
+        if ($st['done'] && preg_match('/^[a-f0-9]{16}$/', $token)) {
+            $res = json_decode((string)@file_get_contents(Setup::jobDir() . DIRECTORY_SEPARATOR . $token . '.result.json'), true);
+            $st['result'] = is_array($res) ? $res : ['ok' => false, 'error' => 'The job stopped without a result — see the log'];
+        }
+        ok($st);
+    }
+
+    case 'archive_download': {
+        $f = SiteArchive::savedFile((string)($_GET['file'] ?? ''));
+        if ($f === null) fail('Export not found', 404);
+        while (ob_get_level()) ob_end_clean();
+        header('Content-Type: application/gzip');
+        header('Content-Length: ' . filesize($f));
+        header('Content-Disposition: attachment; filename="' . basename($f) . '"');
+        header('X-Content-Type-Options: nosniff');
+        readfile($f);
+        exit;
+    }
+
+    case 'archive_reveal': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $platform->openExplorer(SiteArchive::dir());
+        ok();
+    }
+
+    case 'archive_delete': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $f = SiteArchive::savedFile($str('file'));
+        if ($f === null) fail('Export not found', 404);
+        @unlink($f) ? ok() : fail('Could not delete ' . basename($f));
+    }
+
+    // ── phpMyAdmin panel: allow it in a same-origin frame ──────────────────
+    case 'pma_enable_embed': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $dir = vsm_pma_dir(APP_DIR);
+        if ($dir === null) fail('phpMyAdmin is not installed', 404);
+        $cfgFile = vsm_pma_config_file($dir) ?? ($dir . DIRECTORY_SEPARATOR . 'config.inc.php');
+        $helper  = APP_DIR . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'setup-pma-config.php';
+        [$out, $code] = $platform->exec('php ' . escapeshellarg($helper) . ' ' . escapeshellarg($cfgFile), APP_DIR);
+        if ($code !== 0 || !vsm_pma_embeddable($dir)) fail(trim($out) ?: 'Could not update the phpMyAdmin config', 500);
+        ok(['output' => trim($out), 'config' => $cfgFile]);
+    }
+
+    // Undo the above: phpMyAdmin goes back to refusing to be framed.
+    case 'pma_disable_embed': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $dir = vsm_pma_dir(APP_DIR);
+        if ($dir === null) fail('phpMyAdmin is not installed', 404);
+        $cfgFile = vsm_pma_config_file($dir);
+        if ($cfgFile === null) ok();
+        $helper  = APP_DIR . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'setup-pma-config.php';
+        [$out, $code] = $platform->exec('php ' . escapeshellarg($helper) . ' ' . escapeshellarg($cfgFile) . ' --disable-framing', APP_DIR);
+        if ($code !== 0 || vsm_pma_embeddable($dir)) fail(trim($out) ?: 'Could not update the phpMyAdmin config', 500);
+        ok(['output' => trim($out), 'config' => $cfgFile]);
+    }
+
+    // ── First-run setup wizard ────────────────────────────────────────────
+    case 'setup_detect': {
+        $os = Setup::hostOs();
+        ok([
+            'os'           => $os,
+            'catalog'      => Setup::catalog($os),
+            'status'       => Setup::detect($platform),
+            'needs_sudo'   => !IS_WINDOWS && $platform->needsSudoPassword(),
+            'sites_root'   => Setup::sitesRoot(),
+            'root_warning' => Setup::sitesRootWarning(),
+        ]);
+    }
+
+    case 'setup_check_sudo': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        if (IS_WINDOWS) ok();
+        [, $code] = $platform->exec('sudo -k; sudo true', APP_DIR, $str('sudo_pass'));
+        $code === 0 ? ok() : fail('That password was not accepted', 403);
+    }
+
+    case 'setup_run': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $os   = Setup::hostOs();
+        $id   = $str('step');
+
+        if ($id === 'start') {
+            ok(['job' => Setup::startJob('start', Setup::startCommand($platform), $str('sudo_pass'))]);
+        }
+
+        $step = Setup::step($os, $id);
+        if (!$step) fail('Unknown setup step', 404);
+
+        if (($step['mode'] ?? 'job') === 'terminal') {
+            Setup::openHomebrewTerminal($platform);
+            ok(['terminal' => true]);
+        }
+
+        $cmd = Setup::command($id, $platform);
+        if ($cmd === null) fail('No installer for this step on ' . $os);
+        ok(['job' => Setup::startJob($id, $cmd, !empty($step['sudo']) ? $str('sudo_pass') : '')]);
+    }
+
+    case 'setup_status': {
+        $st = Setup::jobStatus((string)($_GET['job'] ?? ''));
+        $st === null ? fail('Unknown job', 404) : ok($st);
+    }
+
+    case 'setup_finish': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $status = Setup::detect($platform);
+        if (!empty($status['phpmyadmin']['installed'])) $db->setPmaUrl('http://phpmyadmin.test');
+
+        $db->saveSetup([
+            'done'        => true,
+            'skipped'     => !empty($body['skipped']),
+            'os'          => Setup::hostOs(),
+            'finished_at' => date('c'),
+        ]);
+
+        $cfg = json_decode((string)@file_get_contents($platform->valetConfigFile()), true);
+        $tld = (string)($cfg['tld'] ?? 'test') ?: 'test';
+        ok(['dashboard_url' => 'http://' . basename(APP_DIR) . '.' . $tld . '/']);
     }
 
     default:

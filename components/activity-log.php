@@ -4,6 +4,7 @@
     <div class="act-log-hdr-l">
       <div class="act-log-dot" id="act-log-dot"></div>
       <span class="act-log-title">Activity Log</span>
+      <span class="act-log-last" id="act-log-last"></span>
     </div>
     <div class="act-log-hdr-r">
       <button class="act-log-btn" id="act-log-clear">Clear</button>

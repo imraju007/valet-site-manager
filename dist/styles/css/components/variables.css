@@ -1,56 +1,112 @@
-/* ─── Variables ────────────────────────────────────────────────────────── */
+/* ─── Variables ────────────────────────────────────────────────────────────
+   Soft, framed dashboard: a neutral canvas, one raised "shell", quiet cards,
+   an ink pill for the primary action and the accent preset (--cyan, set by
+   Settings → Appearance) used for selection and the tinted feature panel.
+   The legacy token names (--sur, --txt, --cyan …) are kept so every
+   component restyles from here.                                            */
 :root {
-    --bg: #05070f;
-    --sur: #090d1a;
-    --sur2: #0d1220;
-    --sur3: #111827;
-    --bd: rgba(56, 100, 200, .14);
-    --bd2: rgba(56, 100, 200, .28);
+    /* surfaces */
+    --bg: #08090a;
+    --shell: #111214;
+    --sur: #18191c;
+    --sur2: #1f2024;
+    --sur3: #27282d;
+    --hl: rgba(255, 255, 255, .04);
+
+    /* lines */
+    --bd: rgba(255, 255, 255, .06);
+    --bd2: rgba(255, 255, 255, .12);
     --bdg: rgba(0, 210, 255, .35);
-    --txt: #5a6a8a;
-    --txts: #c8d6f0;
-    --txtb: #e8f0ff;
-    --txtm: #2e3d55;
+
+    /* text */
+    --txt: #8d9097;
+    --txts: #d8dade;
+    --txtb: #f4f5f6;
+    --txtm: #5c5f67;
+
+    /* ink pill (primary action) */
+    --ink: #f4f5f6;
+    --ink-txt: #111214;
+
+    /* accent (overridden by colour presets) */
     --cyan: #00d2ff;
     --cyan2: #0099bb;
     --cyand: rgba(0, 210, 255, .1);
     --cyandh: rgba(0, 210, 255, .18);
     --vio: #a78bfa;
     --viod: rgba(167, 139, 250, .12);
-    --grn: #34d399;
-    --grnd: rgba(52, 211, 153, .1);
-    --amb: #fbbf24;
-    --ambd: rgba(251, 191, 36, .1);
-    --red: #f87171;
-    --redd: rgba(248, 113, 113, .1);
-    --r: 8px;
-    --hh: 56px;
+
+    /* tinted feature panel: accent mixed into the surface */
+    --tint: color-mix(in oklab, var(--cyan) 26%, #15171a);
+    --tint2: color-mix(in oklab, var(--cyan) 14%, #15171a);
+    --tint-txt: #f4f5f6;
+    --tint-mut: rgba(244, 245, 246, .62);
+    --tint-bd: rgba(255, 255, 255, .1);
+
+    /* status */
+    --grn: #3ecf8e;
+    --grnd: rgba(62, 207, 142, .12);
+    --amb: #f5b83d;
+    --ambd: rgba(245, 184, 61, .12);
+    --red: #f2706b;
+    --redd: rgba(242, 112, 107, .12);
+
+    /* shape + depth */
+    --r: 12px;
+    --r-lg: 22px;
+    --r-xl: 30px;
+    --shadow: 0 1px 0 var(--hl) inset, 0 12px 32px -18px rgba(0, 0, 0, .7);
+    --shadow-lg: 0 1px 0 var(--hl) inset, 0 30px 70px -30px rgba(0, 0, 0, .8);
+
+    /* layout */
+    --hh: 88px;
+    --rail: 84px;
+    --gut: 20px;
     --tp: 480px;
+
     font-family: 'Space Grotesk', system-ui, sans-serif;
 }
 
 [data-theme="light"] {
-    --bg: #f0f4ff;
-    --sur: #ffffff;
-    --sur2: #f5f8ff;
-    --sur3: #eef2ff;
-    --bd: rgba(99, 102, 241, .12);
-    --bd2: rgba(99, 102, 241, .28);
+    --bg: #dcdddb;
+    --shell: #eaebe9;
+    --sur: #f3f3f1;
+    --sur2: #e3e4e1;
+    --sur3: #d8d9d6;
+    --hl: rgba(255, 255, 255, .9);
+
+    --bd: rgba(21, 22, 20, .07);
+    --bd2: rgba(21, 22, 20, .15);
     --bdg: rgba(79, 70, 229, .4);
-    --txt: #6b7280;
-    --txts: #1f2937;
-    --txtb: #111827;
-    --txtm: #9ca3af;
+
+    --txt: #6c6e69;
+    --txts: #262724;
+    --txtb: #121311;
+    --txtm: #9fa19c;
+
+    --ink: #181917;
+    --ink-txt: #f3f3f1;
+
     --cyan: #4f46e5;
     --cyan2: #4338ca;
     --cyand: rgba(79, 70, 229, .08);
     --cyandh: rgba(79, 70, 229, .14);
     --vio: #7c3aed;
     --viod: rgba(124, 58, 237, .1);
-    --grn: #059669;
-    --grnd: rgba(5, 150, 105, .1);
-    --amb: #d97706;
-    --ambd: rgba(217, 119, 6, .1);
-    --red: #dc2626;
-    --redd: rgba(220, 38, 38, .1);
+
+    --tint: color-mix(in oklab, var(--cyan) 34%, #e6e8e4);
+    --tint2: color-mix(in oklab, var(--cyan) 18%, #eceeea);
+    --tint-txt: #10120f;
+    --tint-mut: rgba(16, 18, 15, .55);
+    --tint-bd: rgba(255, 255, 255, .55);
+
+    --grn: #12925a;
+    --grnd: rgba(18, 146, 90, .1);
+    --amb: #b7791f;
+    --ambd: rgba(183, 121, 31, .1);
+    --red: #d1453b;
+    --redd: rgba(209, 69, 59, .1);
+
+    --shadow: 0 1px 0 var(--hl) inset, 0 10px 28px -16px rgba(30, 32, 28, .28);
+    --shadow-lg: 0 1px 0 var(--hl) inset, 0 40px 80px -40px rgba(30, 32, 28, .35);
 }

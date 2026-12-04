@@ -164,6 +164,11 @@ class WindowsPlatform implements Platform
         }
     }
 
+    public function runInTerminal(string $cmd): void
+    {
+        pclose(popen('start "" cmd.exe /K ' . $cmd, 'r'));
+    }
+
     public function pickFolder(): ?string
     {
         // PowerShell WinForms folder browser dialog
@@ -187,6 +192,44 @@ class WindowsPlatform implements Platform
         return $out !== '' ? $out : null;
     }
 
+    public function pickFiles(array $extensions = []): array
+    {
+        $filter = [];
+        foreach ($extensions as $ext) {
+            $ext = preg_replace('/[^a-z0-9]/', '', strtolower((string)$ext));
+            if ($ext !== '') $filter[] = strtoupper($ext) . " files (*.$ext)|*.$ext";
+        }
+        $filter[] = 'All files (*.*)|*.*';
+
+        // PowerShell WinForms open-file dialog (multi-select)
+        $ps = 'Add-Type -AssemblyName System.Windows.Forms; '
+            . '$d = New-Object System.Windows.Forms.OpenFileDialog; '
+            . '$d.Title = "Select a file"; '
+            . '$d.Multiselect = $true; '
+            . '$d.Filter = "' . implode('|', $filter) . '"; '
+            . 'if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) '
+            . '{ $d.FileNames | ForEach-Object { Write-Output $_ } }';
+
+        $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = @proc_open(
+            ['powershell', '-NoProfile', '-NonInteractive', '-Command', $ps],
+            $desc, $pipes
+        );
+        if (!is_resource($proc)) return [];
+        fclose($pipes[0]);
+        $out = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        proc_close($proc);
+
+        $paths = [];
+        foreach (preg_split('/\R/', (string)$out) as $line) {
+            $line = trim($line);
+            if ($line !== '') $paths[] = $line;
+        }
+        return array_values(array_unique($paths));
+    }
+
     // ── Command execution ─────────────────────────────────────────────────
 
     public function exec(string $cmd, string $cwd, string $sudoPass = ''): array
@@ -208,27 +251,41 @@ class WindowsPlatform implements Platform
             'HOME'            => SYS_HOME,
         ]);
 
-        $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $proc = proc_open($cmd, $desc, $pipes, $cwd, $env);
-        if (!is_resource($proc)) {
-            return ['[error: proc_open failed]', 1];
-        }
-        fclose($pipes[0]);
-        $out  = stream_get_contents($pipes[1]);
-        $err  = stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $code = proc_close($proc);
-
-        $combined = str_replace("\r\n", "\n", rtrim($out . ($err && $err !== $out ? "\n" . $err : '')));
-        $combined = preg_replace('/^(Deprecated|Notice|Warning|PHP Deprecated|PHP Notice|PHP Warning):[ \t].+\n?/m', '', $combined);
-        $combined = preg_replace('/^[ \t]*in phar:\/\/.+on line[ \t]+\d+\n?/m', '', $combined);
-        return [trim($combined), $code];
+        [$out, $code] = ProcRunner::run($cmd, $cwd, $env);
+        return [str_replace("\r\n", "\n", $out), $code];
     }
 
     public function needsSudoPassword(): bool
     {
         return false; // Herd handles elevation internally on Windows
+    }
+
+    // ── PHP versions ──────────────────────────────────────────────────────
+
+    public function availablePhp(): array
+    {
+        $out = [];
+        foreach (glob($this->configDir() . '\\bin\\php[0-9]*', GLOB_ONLYDIR) ?: [] as $p) {
+            if (preg_match('/^php(\d)(\d+)$/', basename($p), $m)) {
+                $v = $m[1] . '.' . $m[2];
+                $out[$v] = ['id' => $v, 'label' => $v];
+            }
+        }
+        uksort($out, 'version_compare');
+        return array_values(array_reverse($out));
+    }
+
+    public function sitePhp(string $site): ?string
+    {
+        return null; // unknown → caller falls back to the CLI version
+    }
+
+    public function phpSwitchCommand(string $site, string $id): string
+    {
+        $site = escapeshellarg($site);
+        return $id === 'default'
+            ? "herd unisolate --site={$site}"
+            : "herd isolate {$id} --site={$site}";
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────

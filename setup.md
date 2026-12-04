@@ -1,16 +1,101 @@
 # Valet Site Manager — Setup & Usage Guide
 
-A local WordPress development dashboard served through Laravel Valet. Manage all your sites, tasks, and tooling from one place at **http://valet-site-manager.test**.
+A local WordPress development dashboard served through Laravel Valet (macOS) or Laravel Herd (Windows). Manage all your sites, tasks, and tooling from one place at **http://site-manager.test**.
 
 ---
 
 ## Prerequisites
 
-- Mac running macOS 12 Monterey or later
-- Admin access (some steps require `sudo`)
-- Terminal (built-in Terminal.app or iTerm2)
+- **macOS** 12 Monterey or later, or **Windows** 10/11
+- Admin access (Valet needs your Mac password once; Herd needs admin rights to install)
+- An internet connection (the installers download Homebrew, PHP, Valet/Herd, etc.)
 
 ---
+
+## Part 0 — Quick Setup with the Wizard (recommended)
+
+The setup wizard checks what is already installed, installs only what is missing, and opens the dashboard. Every step is safe to run again — installed pieces are left alone.
+
+### Step 1 — Put Site Manager inside your sites folder
+
+Site Manager lists the folders **next to it**, so it must live inside the folder that holds your sites:
+
+```
+~/Sites/                  ← your sites folder (any name works, e.g. ~/wordpress-dev)
+├── site-manager/         ← this app
+├── my-project/
+└── client-site/
+```
+
+Don't run it from `Downloads`, `Desktop` or `Documents` — the wizard will warn you if you do.
+
+### Step 2 — Start the wizard
+
+You don't need Apache, Nginx or PHP yet. The script installs PHP if it is missing, starts PHP's built-in web server on `127.0.0.1:8090`, and opens the wizard in your browser.
+
+**macOS** — open Terminal (Cmd+Space → "Terminal"):
+```bash
+cd ~/Sites/site-manager
+bash setup.sh
+```
+If PHP is missing it installs Homebrew (asks for your Mac password — nothing shows while you type, that's normal) and then PHP.
+
+**Windows** — open PowerShell:
+```powershell
+cd $HOME\Herd\site-manager
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+If PHP is missing it installs Laravel Herd (which bundles PHP and Composer) with `winget`.
+
+Keep the terminal window open until the wizard opens your dashboard, then press **Ctrl+C**.
+
+> **Already have Valet or Herd?** Skip the script — just visit **http://site-manager.test**. The wizard opens on your first visit.
+>
+> **Port 8090 busy?** Run `PORT=8091 bash setup.sh` (macOS) or `$env:PORT=8091; powershell -ExecutionPolicy Bypass -File setup.ps1` (Windows).
+
+### Step 3 — Follow the four wizard steps
+
+**1 · System** — Your operating system is detected and pre-selected. Click **Continue**.
+
+**2 · Applications** — Choose what to install. Each item shows **Installed** or **Not installed**.
+
+| | macOS | Windows |
+|---|---|---|
+| Local server (required) | Laravel Valet | Laravel Herd (Valet for Windows) |
+| Database | MySQL | MariaDB |
+| WordPress CLI | WP-CLI | WP-CLI |
+| Database GUI | phpMyAdmin (`phpmyadmin.test`) | phpMyAdmin (`phpmyadmin.test`) |
+| Added automatically | Homebrew, PHP, Composer | — (bundled with Herd) |
+
+Ticking phpMyAdmin also ticks the database it needs; unticking the database unticks phpMyAdmin.
+
+**3 · Install** — Only the missing pieces are installed, one at a time, with live output.
+
+- **macOS:** enter your Mac password once — `valet install` needs it to configure Nginx and the `.test` DNS resolver. It is used for that install only and never stored.
+- **Homebrew** (macOS, if missing) opens in a Terminal window because its installer needs you there. Enter your password in that window; the wizard notices when Homebrew is ready and carries on.
+- If a step fails, read the output, then click **Retry** or **Skip** on that row.
+- Keep the tab open while it runs — a reload is fine, the wizard re-checks and continues from what is installed.
+
+**4 · Start** — Shows the sites folder that will be parked. Click **Start & open dashboard** to:
+
+1. park the sites folder (`valet park` / `herd park`) so every folder inside gets its own `.test` address,
+2. start MySQL (macOS),
+3. set the phpMyAdmin link (if installed),
+4. open **http://site-manager.test**.
+
+Done — you can stop the terminal script with **Ctrl+C**.
+
+### Running the wizard again
+
+Open **Settings → Setup Wizard → Open setup wizard**, or visit **http://site-manager.test/?setup**. Use it to add phpMyAdmin later, or to check what is installed. It never removes anything, and your sites, databases, tasks and settings are not touched.
+
+Don't want the wizard? Click **Skip setup — I'll configure it myself** at the bottom-left (click twice to confirm) and follow the manual steps below.
+
+---
+
+## Manual Install (alternative to the wizard, macOS)
+
+Everything below is what the wizard automates. Use it if you prefer to install by hand.
 
 ## Part 1 — Install the Stack
 
@@ -100,7 +185,7 @@ Secure the installation (set a root password if you want one):
 mysql_secure_installation
 ```
 
-> **Tip:** Valet Site Manager defaults to `root` with no password (`host: 127.0.0.1`). If you set a password, enter it in **Settings → DB Config** after setup.
+> **Tip:** Valet Site Manager defaults to `root` with no password (`host: 127.0.0.1`). If you set a password, enter it in **Settings → Database Configuration** after setup.
 
 Verify MySQL is running:
 ```bash
@@ -139,21 +224,21 @@ valet park
 
 ### Step 9 — Place Valet Site Manager
 
-Clone or copy the `valet-site-manager` folder into your sites directory:
+Clone or copy the `site-manager` folder into your sites directory:
 
 ```bash
 # If cloning from a repo:
-git clone <repo-url> ~/wordpress-dev/valet-site-manager
+git clone <repo-url> ~/wordpress-dev/site-manager
 
 # Or if you already have it, just move it:
-mv /path/to/valet-site-manager ~/wordpress-dev/valet-site-manager
+mv /path/to/site-manager ~/wordpress-dev/site-manager
 ```
 
-Because `~/wordpress-dev` is already parked, `valet-site-manager.test` resolves automatically. You only need to explicitly link it if the folder is **not** inside a parked directory:
+Because `~/wordpress-dev` is already parked, `site-manager.test` resolves automatically. You only need to explicitly link it if the folder is **not** inside a parked directory:
 
 ```bash
-cd ~/wordpress-dev/valet-site-manager
-valet link valet-site-manager
+cd ~/wordpress-dev/site-manager
+valet link site-manager
 ```
 
 Verify the link exists:
@@ -163,7 +248,7 @@ valet links
 
 ### Step 10 — Open the dashboard
 
-Visit **http://valet-site-manager.test** in your browser.
+Visit **http://site-manager.test** in your browser.
 
 You should see the dashboard listing all sites under `~/wordpress-dev`.
 
@@ -181,7 +266,7 @@ Set the default admin credentials used when creating new WordPress sites and for
 | Password | admin   |                                                |
 | Email    | _(auto)_ | Use `{sitename}` as a placeholder, e.g. `admin@{sitename}.test` |
 
-### Settings → DB Config
+### Settings → Database Configuration
 
 Set the MySQL connection details used when creating new sites.
 
@@ -276,23 +361,35 @@ The activity log opens automatically whenever an action runs (create site, debug
 
 ```
 wordpress-dev/
-├── valet-site-manager
+├── site-manager
 ├── my-project/            ← WordPress site → my-project.test
 ├── client-site/           ← Another site → client-site.test
 └── static-site/           ← Static site → static-site.test
 ```
 
-`database.json` is created automatically on first use and stores all tasks and settings. It is safe to edit manually — the app will migrate any old format automatically.
+`Storage/db.json` is created automatically on first use and stores all tasks and settings. It is safe to edit manually — the app will migrate any old format automatically.
 
 ---
 
 ## Troubleshooting
 
+**Wizard: an install step failed**
+Read the output under the queue — it is the installer's own message. Fix the cause (network, disk space, a wrong password) and click **Retry**, or **Skip** that step and install it by hand using the manual steps above.
+
+**Wizard: "Finished, but not detected"**
+The installer exited cleanly but the app cannot find the tool on its PATH. Open a new terminal and check (`brew --version`, `valet --version`, `wp --version`), then click **Retry**.
+
+**Wizard: the page stops updating during the Valet install**
+`valet install` restarts PHP and Nginx; the wizard keeps polling for up to ~2 minutes. If it gives up, reload the page — it re-checks and continues.
+
+**`bash setup.sh` says the address is already in use**
+Another program is on port 8090. Run `PORT=8091 bash setup.sh`.
+
 **Site not loading at `.test`**
 ```bash
 valet start          # ensure Valet is running
-valet links          # confirm valet-site-manager is linked
-ping -c1 valet-site-manager.test   # should return 127.0.0.1
+valet links          # confirm site-manager is linked
+ping -c1 site-manager.test   # should return 127.0.0.1
 ```
 
 **`wp: command not found` during site creation**
@@ -304,7 +401,7 @@ sudo ln -sf $(which wp) /usr/local/bin/wp
 ```bash
 brew services start mysql
 ```
-Then confirm your credentials in **Settings → DB Config**.
+Then confirm your credentials in **Settings → Database Configuration**.
 
 **Auto-login fails**
 Confirm the username and password in **Settings → WP Admin Config** match the actual WP admin account for that site.

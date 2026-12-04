@@ -7,6 +7,9 @@ $fmt_bytes = function(int $b): string {
 };
 $note    = $notes[$e['name']] ?? '';
 $pma_url = $pma_url ?? 'http://phpmyadmin.test';
+// WP version, database name (also lets the phpMyAdmin panel open straight on it), plugin/theme counts.
+$meta    = SiteMeta::quick($e['path'], $e['type']);
+$db_name = $meta['db'];
 ?>
 <div class="sc<?= $archived ? ' sc-archived' : '' ?>"
   data-site="<?= $hn($e['name']) ?>"
@@ -28,7 +31,37 @@ $pma_url = $pma_url ?? 'http://phpmyadmin.test';
     </div>
     <span class="sc-url"><?= $hn($e['url']) ?></span>
   </div>
-  <div class="sc-path" title="<?= $hn($e['path']) ?>"><?= $hn($e['path']) ?></div>
+  <div class="sc-path-row">
+    <div class="sc-path" title="<?= $hn($e['path']) ?>"><span dir="ltr"><?= $hn($e['path']) ?></span></div>
+    <button class="sc-copy js-copy-path" type="button" data-copy="<?= $hn($e['path']) ?>" title="Copy path" aria-label="Copy path">
+      <svg width="12" height="12"><use href="#i-copy"/></svg>
+    </button>
+  </div>
+  <?php $pl = (int)$meta['plugins']; $th = (int)$meta['themes']; ?>
+  <div class="sc-meta" data-site="<?= $hn($e['name']) ?>">
+    <?php if ($e['type'] === 'wordpress'): ?>
+    <div class="sc-mc" title="WordPress <?= $hn($meta['wp'] ?: 'version unknown') ?>">
+      <span class="sc-mc-l"><svg><use href="#i-wp"/></svg>WP</span>
+      <span class="sc-mc-v"><?= $hn($meta['wp'] ?: '—') ?></span>
+    </div>
+    <div class="sc-mc sc-mc-db js-meta-db" title="Database <?= $hn($db_name ?: '(none in wp-config.php)') ?>">
+      <span class="sc-mc-l"><svg><use href="#i-db"/></svg><span class="sc-mc-lt"><?= $hn($db_name ?: 'Database') ?></span></span>
+      <span class="sc-mc-v js-meta-size is-loading">—</span>
+    </div>
+    <div class="sc-mc" title="<?= $pl ?> plugin folder<?= $pl === 1 ? '' : 's' ?>">
+      <span class="sc-mc-l"><svg><use href="#i-plug"/></svg>Plugins</span>
+      <span class="sc-mc-v"><?= $pl ?></span>
+    </div>
+    <div class="sc-mc js-meta-theme" data-count="<?= $th ?>" title="<?= $th ?> theme<?= $th === 1 ? '' : 's' ?> installed">
+      <span class="sc-mc-l"><svg><use href="#i-palette"/></svg>Theme<span class="sc-mc-n"><?= $th ?></span></span>
+      <span class="sc-mc-v is-loading">—</span>
+    </div>
+    <?php endif; ?>
+    <div class="sc-mc sc-mc-act js-meta-act" title="Last change">
+      <span class="sc-mc-l"><svg><use href="#i-clock"/></svg>Updated</span>
+      <span class="sc-mc-v is-loading">—</span>
+    </div>
+  </div>
   <div class="sc-note-preview" style="display:<?= $note !== '' ? 'block' : 'none' ?>"><?= $hn($note) ?></div>
   <div class="sc-actions">
 
@@ -124,7 +157,7 @@ $pma_url = $pma_url ?? 'http://phpmyadmin.test';
         <div class="sc-menu-div"></div>
 
         <div class="sc-menu-hdr">Site Tools</div>
-        <a class="sc-menu-item" href="<?= $hn($pma_url) ?>" target="_blank" rel="noreferrer" title="Open phpMyAdmin">
+        <a class="sc-menu-item js-pma-open" href="#pma" data-db="<?= $hn($db_name) ?>" title="Open <?= $db_name !== '' ? 'this site\'s database' : 'phpMyAdmin' ?> in the phpMyAdmin panel">
           <svg width="12" height="12"><use href="#i-table"/></svg> phpMyAdmin
         </a>
         <button class="sc-menu-item js-site-info" data-site="<?= $hn($e['name']) ?>" title="Site information &amp; wp-config flags">
@@ -152,6 +185,9 @@ $pma_url = $pma_url ?? 'http://phpmyadmin.test';
         </button>
         <button class="sc-menu-item js-site-tasks" data-site="<?= $hn($e['name']) ?>" title="View site tasks">
           <svg width="12" height="12"><use href="#i-tasks"/></svg> Tasks
+        </button>
+        <button class="sc-menu-item js-export-site" data-site="<?= $hn($e['name']) ?>" title="Export files, database and settings to one file">
+          <svg width="12" height="12"><use href="#i-download"/></svg> Export
         </button>
         <?php if (!$archived): ?>
         <button class="sc-menu-item js-archive" data-site="<?= $hn($e['name']) ?>" title="Archive site">

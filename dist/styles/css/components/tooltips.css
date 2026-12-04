@@ -91,21 +91,25 @@
     position: fixed;
     z-index: 9000;
     width: 288px;
+    /* column flex + a shrinkable body: when placePopup caps the height to the
+       free space, the task list scrolls instead of being clipped */
+    display: none;
+    flex-direction: column;
     background: var(--sur2);
     border: 1px solid var(--bd2);
     border-radius: 10px;
     box-shadow: 0 16px 48px rgba(0,0,0,.5);
-    display: none;
     animation: tip-in .12s ease;
     overflow: hidden;
 }
-.task-tip.visible { display: block }
+.task-tip.visible { display: flex }
 .task-tip-hdr {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 10px 13px 9px;
     border-bottom: 1px solid var(--bd);
+    flex-shrink: 0;
 }
 .task-tip-site {
     font-size: 12px;
@@ -127,13 +131,16 @@
     border-bottom: 1px solid var(--bd);
     font-size: 11px;
     color: var(--txtm);
+    flex-shrink: 0;
 }
 .task-tip-counts:empty { display: none }
 .task-tip-counts span { display: flex; align-items: center; gap: 4px }
 .task-tip-counts strong { font-weight: 700 }
 .task-tip-body {
     max-height: 220px;
+    min-height: 0;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 6px 0;
 }
 .task-tip-empty {

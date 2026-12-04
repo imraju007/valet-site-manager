@@ -120,8 +120,9 @@
     }
 
     .tp {
-        width: 100%;
-        border-left: none;
+        left: var(--gut);
+        width: auto;
+        border-radius: var(--r-lg);
     }
 
     :root {

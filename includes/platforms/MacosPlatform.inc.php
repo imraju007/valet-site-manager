@@ -145,6 +145,13 @@ class MacosPlatform implements Platform
         exec('osascript -e ' . escapeshellarg($script) . ' > /dev/null 2>&1 &');
     }
 
+    public function runInTerminal(string $cmd): void
+    {
+        $safe   = str_replace(['\\', '"'], ['\\\\', '\\"'], $cmd);
+        $script = "tell application \"Terminal\"\n\tdo script \"{$safe}\"\n\tactivate\nend tell";
+        exec('osascript -e ' . escapeshellarg($script) . ' > /dev/null 2>&1 &');
+    }
+
     public function pickFolder(): ?string
     {
         $script = "POSIX path of (choose folder with prompt \"Select a directory:\")";
@@ -159,6 +166,45 @@ class MacosPlatform implements Platform
         return ($code === 0 && $out !== '') ? rtrim($out, "/\n") : null;
     }
 
+    public function pickFiles(array $extensions = []): array
+    {
+        $typeClause = '';
+        if ($extensions) {
+            $types = [];
+            foreach ($extensions as $ext) {
+                $ext = preg_replace('/[^a-z0-9]/', '', strtolower((string)$ext));
+                if ($ext !== '') $types[] = '"' . $ext . '"';
+            }
+            if ($types) $typeClause = ' of type {' . implode(', ', $types) . '}';
+        }
+
+        // choose file parameter order: prompt → type → multiple selections
+        $script = 'set _sel to choose file with prompt "Select a file:"' . $typeClause
+                . ' with multiple selections allowed' . "\n"
+                . 'set _out to ""' . "\n"
+                . 'repeat with _f in _sel' . "\n"
+                . "\tset _out to _out & POSIX path of _f & linefeed\n"
+                . 'end repeat' . "\n"
+                . 'return _out';
+
+        $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $proc = @proc_open(['osascript', '-e', $script], $desc, $pipes);
+        if (!is_resource($proc)) return [];
+        fclose($pipes[0]);
+        $out = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        if ($code !== 0) return []; // non-zero = user cancelled
+
+        $paths = [];
+        foreach (preg_split('/\R/', (string)$out) as $line) {
+            $line = trim($line);
+            if ($line !== '') $paths[] = $line;
+        }
+        return array_values(array_unique($paths));
+    }
+
     // ── Command execution ─────────────────────────────────────────────────
 
     public function exec(string $cmd, string $cwd, string $sudoPass = ''): array
@@ -170,5 +216,67 @@ class MacosPlatform implements Platform
     {
         [, $code] = WpExecutor::exec('sudo -n true 2>/dev/null', APP_DIR);
         return $code !== 0;
+    }
+
+    // ── PHP versions ──────────────────────────────────────────────────────
+
+    /** Major.minor of the Homebrew formula that Valet treats as its default `php`. */
+    private function defaultBrewPhp(): ?string
+    {
+        foreach (['/opt/homebrew/Cellar/php', '/usr/local/Cellar/php'] as $dir) {
+            foreach (glob($dir . '/*', GLOB_ONLYDIR) ?: [] as $v) {
+                if (preg_match('/^(\d+\.\d+)/', basename($v), $m)) return $m[1];
+            }
+        }
+        return null;
+    }
+
+    public function availablePhp(): array
+    {
+        $out = [];
+        if ($this->valetBin() === 'herd') {
+            $bin = SYS_HOME . '/Library/Application Support/Herd/bin';
+            foreach (glob($bin . '/php[0-9]*') ?: [] as $p) {
+                if (preg_match('/^php(\d)(\d+)$/', basename($p), $m)) {
+                    $v = $m[1] . '.' . $m[2];
+                    $out[$v] = ['id' => $v, 'label' => $v];
+                }
+            }
+        } else {
+            $default = $this->defaultBrewPhp();
+            if ($default !== null) {
+                $out[$default] = ['id' => 'default', 'label' => $default . ' (default)'];
+            }
+            foreach (['/opt/homebrew/Cellar', '/usr/local/Cellar'] as $cellar) {
+                foreach (glob($cellar . '/php@*', GLOB_ONLYDIR) ?: [] as $p) {
+                    if (preg_match('/^php@(\d+\.\d+)$/', basename($p), $m) && !isset($out[$m[1]])) {
+                        $out[$m[1]] = ['id' => $m[1], 'label' => $m[1]];
+                    }
+                }
+            }
+        }
+        uksort($out, 'version_compare');
+        return array_values(array_reverse($out));
+    }
+
+    public function sitePhp(string $site): ?string
+    {
+        $conf = $this->configDir() . '/Nginx/' . $site . '.test';
+        if (is_readable($conf)) {
+            $head = (string)@file_get_contents($conf, false, null, 0, 512);
+            if (preg_match('/ISOLATED_PHP_VERSION=php@?(\d+\.\d+)/', $head, $m)) return $m[1];
+        }
+        // Not isolated → Valet's default FPM, which is Homebrew's linked `php`.
+        return $this->defaultBrewPhp();
+    }
+
+    public function phpSwitchCommand(string $site, string $id): string
+    {
+        $bin  = $this->valetBin();
+        $site = escapeshellarg($site);
+        if ($id === 'default') return "{$bin} unisolate --site={$site}";
+        return $bin === 'herd'
+            ? "herd isolate {$id} --site={$site}"
+            : "valet isolate php@{$id} --site={$site}";
     }
 }

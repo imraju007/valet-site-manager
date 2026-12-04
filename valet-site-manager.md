@@ -138,6 +138,7 @@ interface Platform {
     public function openTerminal(string $path): void;
     public function openWpCli(string $path): void;
     public function pickFolder(): ?string;      // native folder picker, null = cancelled
+    public function pickFiles(array $extensions = []): array; // native multi-select file picker, [] = cancelled
 
     // Execution
     public function exec(string $cmd, string $cwd, string $sudoPass = ''): array; // [output, exitCode]
@@ -153,6 +154,7 @@ Key behaviours:
 - `detectBrowsers()` / `detectIDEs()` — `glob("*.app")` scan of `/Applications` and `~/Applications`
 - `openTerminal()` / `openWpCli()` — `osascript` → Terminal.app
 - `pickFolder()` — `osascript -e "POSIX path of (choose folder...)"`
+- `pickFiles()` — `osascript` `choose file ... of type {"zip"} with multiple selections allowed`
 - `exec()` — delegates to `WpExecutor::exec()` (sudo wrapper)
 - `needsSudoPassword()` — runs `sudo -n true`; returns true if exit code ≠ 0
 
@@ -170,6 +172,7 @@ Key behaviours:
 - `openTerminal()` — prefers `wt.exe` (Windows Terminal), then `pwsh.exe`, then `powershell.exe`, then `cmd.exe`
 - `openWpCli()` — same terminal cascade, with `wp shell` appended
 - `pickFolder()` — PowerShell `System.Windows.Forms.FolderBrowserDialog`
+- `pickFiles()` — PowerShell `System.Windows.Forms.OpenFileDialog` (`Multiselect`, extension filter)
 - `exec()` — direct `proc_open` with Windows-appropriate PATH; strips `\r\n` from output
 - `needsSudoPassword()` — always `false` (Herd handles elevation internally)
 
@@ -575,7 +578,7 @@ All endpoints in `api.php`. POST endpoints require `X-CSRF-Token` header (availa
 | `open_finder` | POST | `site` | `{ ok }` | `openExplorer()` |
 | `get_settings` | GET | — | `{ settings }` | — |
 | `save_settings` | POST | `section`, `data` | `{ ok }` | — |
-| `pick_path` | GET | `type` | `{ path, cancelled }` | `pickFolder()` |
+| `pick_path` | GET | `type` (`folder`\|`file`), `ext` (csv, default `zip`, `*` = any) | `{ path, paths, cancelled }` | `pickFolder()` / `pickFiles()` |
 | `toggle_ssl` | POST | `name`, `secure`, `sudo_pass` | `{ ok, output }` | `exec()`, `valetBin()` |
 | `toggle_archive` | POST | `name`, `archive` | `{ ok }` | — |
 

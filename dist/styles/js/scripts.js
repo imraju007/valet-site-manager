@@ -13,8 +13,8 @@ const QUICK_CMDS = {
    STATE
 ═══════════════════════════════════════════════════════ */
 const S = {
-  theme:      localStorage.getItem('sh-theme') || 'dark',
-  view:       localStorage.getItem('sh-view')  || 'grid',
+  theme:      localStorage.getItem('sh-theme') || 'light',
+  view:       localStorage.getItem('sh-view')  || 'grid-4',
   filter:     'all',
   sort:       'az',
   typeFilter: 'all',

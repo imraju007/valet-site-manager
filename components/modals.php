@@ -174,6 +174,126 @@
   </div>
 </div>
 
+<!-- ── Export / Import Modal ──────────────────────────────────────────── -->
+<?php
+$ar_sites = array_merge(
+    array_map(fn($e) => $e + ['archived' => false], $active_entries ?? []),
+    array_map(fn($e) => $e + ['archived' => true],  $archived_entries ?? [])
+);
+usort($ar_sites, fn($a, $b) => strcmp($a['name'], $b['name']));
+$ar_h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
+?>
+<div class="modal" id="modal-archive">
+  <div class="mbox wide ar-box">
+    <div class="mhdr">
+      <div class="ar-tabs" role="tablist">
+        <button class="ar-tab active" type="button" role="tab" data-ar-tab="export">
+          <svg width="13" height="13"><use href="#i-download"/></svg> Export
+        </button>
+        <button class="ar-tab" type="button" role="tab" data-ar-tab="import">
+          <svg width="13" height="13"><use href="#i-upload"/></svg> Import
+        </button>
+      </div>
+      <button class="mclose js-mclose"><svg><use href="#i-x"/></svg></button>
+    </div>
+
+    <div class="mbody">
+      <!-- Export -->
+      <section class="ar-pane" data-ar-pane="export">
+        <p class="ar-lead">Each site becomes one <code>.vsm.tar.gz</code> file: the whole folder (wp-config.php included),
+          the database, its HTTPS and PHP setting, and its notes, tasks and snapshots.</p>
+
+        <div class="ar-pick-hdr">
+          <input type="search" class="finput ar-search" id="ar-search" placeholder="Filter sites" autocomplete="off">
+          <label class="ar-chk"><input type="checkbox" id="ar-all"> All</label>
+          <span class="ar-count" id="ar-count">0 selected</span>
+        </div>
+        <div class="ar-sites" id="ar-sites">
+          <?php foreach ($ar_sites as $s): ?>
+          <label class="ar-site" data-name="<?= $ar_h($s['name']) ?>">
+            <input type="checkbox" value="<?= $ar_h($s['name']) ?>">
+            <span class="ar-site-name"><?= $ar_h($s['name']) ?></span>
+            <?php if ($s['archived']): ?><span class="ar-tag">archived</span><?php endif; ?>
+            <span class="ar-tag ar-tag-<?= $s['type'] === 'wordpress' ? 'wp' : 'st' ?>"><?= $s['type'] === 'wordpress' ? 'WordPress' : 'Static' ?></span>
+          </label>
+          <?php endforeach; ?>
+          <?php if (!$ar_sites): ?><p class="ar-empty">No sites to export.</p><?php endif; ?>
+        </div>
+
+        <div class="ar-opts">
+          <label class="ar-chk"><input type="checkbox" id="ar-skip-dev" checked> Leave out <code>node_modules</code> and <code>.git</code> folders</label>
+          <label class="ar-chk"><input type="checkbox" id="ar-skip-cache" checked> Leave out page caches (<code>wp-content/cache</code>, <code>et-cache</code>)</label>
+        </div>
+
+        <div class="ar-saved-hdr">
+          <span>Saved exports</span>
+          <button class="ar-link" type="button" id="ar-reveal"><svg width="12" height="12"><use href="#i-folder"/></svg> Show in Finder</button>
+        </div>
+        <div class="ar-saved" id="ar-saved"><p class="ar-empty">Loading…</p></div>
+        <p class="ar-warn">An export holds the site's database (users, orders, password hashes) and its wp-config.php. Keep it private.</p>
+      </section>
+
+      <!-- Import -->
+      <section class="ar-pane" data-ar-pane="import" hidden>
+        <p class="ar-lead">Rebuilds an exported site as an exact copy: files, database, HTTPS, PHP version, notes, tasks and snapshots.
+          Web addresses and folder paths are updated when the name or location changes.</p>
+
+        <div class="ar-file">
+          <button class="btn" type="button" id="ar-choose"><svg width="13" height="13"><use href="#i-folder"/></svg> Choose file…</button>
+          <select class="fselect" id="ar-saved-select"><option value="">…or pick a saved export</option></select>
+        </div>
+        <p class="ar-file-name" id="ar-file-name"></p>
+
+        <div class="ar-info" id="ar-info" hidden></div>
+
+        <div class="ar-form" id="ar-form" hidden>
+          <div class="ar-modes">
+            <label class="ar-mode"><input type="radio" name="ar-mode" value="copy" checked>
+              <span><strong>Add as a new site</strong><small>Pick a name and folder. Nothing existing is touched.</small></span></label>
+            <label class="ar-mode" id="ar-mode-replace"><input type="radio" name="ar-mode" value="replace">
+              <span><strong>Replace an existing site</strong><small>Overwrites its files and database. Its database is saved as a snapshot first.</small></span></label>
+          </div>
+
+          <div class="fgrp">
+            <label class="flabel" for="ar-name">Site name</label>
+            <input type="text" class="finput mono" id="ar-name" autocomplete="off" spellcheck="false">
+            <div class="ar-hint">Available at <span id="ar-preview">site.test</span></div>
+          </div>
+          <div class="fgrp" id="ar-parent-row">
+            <label class="flabel" for="ar-parent">Folder</label>
+            <div class="ar-row">
+              <input type="text" class="finput mono" id="ar-parent" autocomplete="off" spellcheck="false">
+              <button class="btn" type="button" id="ar-parent-pick">Browse…</button>
+            </div>
+          </div>
+          <div class="fgrp" id="ar-sudo-row" hidden>
+            <label class="flabel" for="ar-sudo">Mac password</label>
+            <input type="password" class="finput" id="ar-sudo" autocomplete="off" placeholder="For valet link / secure / isolate">
+            <div class="ar-hint">Used once by this import, never saved.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Progress -->
+      <section class="ar-pane" data-ar-pane="run" hidden>
+        <div class="ar-run-hdr">
+          <span class="spin" id="ar-spin"></span>
+          <strong id="ar-run-title">Working…</strong>
+        </div>
+        <pre class="ar-log" id="ar-log"></pre>
+        <div class="ar-result" id="ar-result"></div>
+      </section>
+    </div>
+
+    <div class="mfoot">
+      <span class="ar-foot-note" id="ar-foot-note"></span>
+      <button class="btn" type="button" id="ar-back" hidden>Back</button>
+      <button class="btn js-mclose" type="button">Close</button>
+      <button class="btn btn-c" type="button" id="ar-go"><svg><use href="#i-download"/></svg> <span>Export</span></button>
+    </div>
+  </div>
+</div>
+
 <!-- ── Site Note Modal ────────────────────────────────────────────────── -->
 <div class="modal" id="modal-note">
   <div class="mbox" style="max-width:440px">
@@ -269,7 +389,7 @@
                 placeholder="/path/to/plugin.zip or plugin-slug"></textarea>
               <button type="button" class="fld-clr" data-clr="cs-plugins">Clear</button>
             </div>
-            <button type="button" class="btn" id="cs-plugins-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add path…</button>
+            <button type="button" class="btn" id="cs-plugins-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add .zip…</button>
           </div>
           <div class="fgrp">
             <label class="flabel" for="cs-themes">Theme Paths (one per line)</label>
@@ -279,7 +399,7 @@
                 placeholder="/path/to/theme.zip or theme-slug"></textarea>
               <button type="button" class="fld-clr" data-clr="cs-themes">Clear</button>
             </div>
-            <button type="button" class="btn" id="cs-themes-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add path…</button>
+            <button type="button" class="btn" id="cs-themes-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add .zip…</button>
           </div>
         </div>
       </div>

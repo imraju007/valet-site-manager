@@ -10,7 +10,16 @@ function closeMoreMenu() { _moreMenu?.classList.remove('open'); }
 _moreBtn?.addEventListener('click', e => { e.stopPropagation(); _moreMenu?.classList.toggle('open'); });
 document.addEventListener('click', e => { if (!e.target.closest('.hdr-more')) closeMoreMenu(); });
 
-const VALID_TABS = new Set(['sites', 'tasks', 'settings', 'archive']);
+const VALID_TABS = new Set(['sites', 'tasks', 'settings', 'archive', 'pma']);
+
+// Top-bar title + subtitle per tab (the Sites subtitle is rendered by PHP).
+const PAGE_HEADS = {
+  sites:    ['Overview', $('#page-sub')?.textContent || ''],
+  tasks:    ['Tasks',    'A task board for each site'],
+  archive:  ['Archive',  'Sites hidden from the overview'],
+  settings: ['Settings', 'New-site defaults, credentials and appearance'],
+  pma:      ['phpMyAdmin', 'Databases on this machine'],
+};
 
 function switchTab(tab, pushHash = true) {
   if (!VALID_TABS.has(tab)) tab = 'sites';
@@ -21,7 +30,16 @@ function switchTab(tab, pushHash = true) {
   $('#panel-tasks').classList.toggle('hidden', tab!=='tasks');
   $('#panel-settings').classList.toggle('hidden', tab!=='settings');
   $('#panel-archive').classList.toggle('hidden', tab!=='archive');
+  $('#panel-pma')?.classList.toggle('hidden', tab!=='pma');
   $('#search-wrap').style.display = tab==='sites' ? '' : 'none';
+  if ($('#pma-acts')) $('#pma-acts').hidden = tab!=='pma' || !$('#pma-frame');
+  // Load phpMyAdmin the first time its tab opens, not with the dashboard.
+  const pf = $('#pma-frame');
+  if (tab==='pma' && pf && !pf.getAttribute('src')) pf.src = pf.dataset.src;
+  const head = PAGE_HEADS[tab];
+  $('#page-title').textContent = head[0];
+  $('#page-sub').textContent   = head[1];
+  document.title = `${head[0]} · Site Manager`;
   if (tab==='tasks' && S.project) renderKanban();
   if (tab==='settings') loadSettingsDefaults();
 }
@@ -87,17 +105,27 @@ document.addEventListener('keydown', e => {
 /* ═══════════════════════════════════════════════════════
    VIEW MODE
 ═══════════════════════════════════════════════════════ */
-$('#vt-grid').addEventListener('click', ()=> setView('grid'));
-$('#vt-list').addEventListener('click', ()=> setView('list'));
+// Views: 'grid-2' … 'grid-5' (column count) or 'list'.
+const VIEWS = ['grid-2', 'grid-3', 'grid-4', 'grid-5', 'list'];
+
+$$('.vt-btn[data-view]').forEach(b => b.addEventListener('click', ()=> setView(b.dataset.view)));
 
 function setView(v) {
+  // Default 4 columns — also for the plain 'grid' saved before column choices existed.
+  if (!VIEWS.includes(v)) v = 'grid-4';
   S.view = v;
-  localStorage.setItem('sh-view', v);
+  try { localStorage.setItem('sh-view', v); } catch (e) {}
   const c = $('#sites-container');
   if (!c) return;
-  c.className = v==='grid' ? 'sites-grid' : 'sites-list';
-  $('#vt-grid').classList.toggle('active', v==='grid');
-  $('#vt-list').classList.toggle('active', v==='list');
+  const isList = v === 'list';
+  c.className = isList ? 'sites-list' : 'sites-grid';
+  if (isList) delete c.dataset.cols;
+  else c.dataset.cols = v.split('-')[1];
+  $$('.vt-btn[data-view]').forEach(b => {
+    const on = b.dataset.view === v;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
 }
 setView(S.view);
 
@@ -107,6 +135,7 @@ setView(S.view);
 function initFilterMenu() {
   const btn  = $('#filter-btn');
   const menu = $('#filter-menu');
+  if (!btn || !menu) return;   // no toolbar when there are no sites
   btn.addEventListener('click', e => { e.stopPropagation(); menu.classList.toggle('open'); });
   document.addEventListener('click', () => menu.classList.remove('open'));
 
@@ -172,7 +201,91 @@ function applyFilters() {
     $$('.site-group-hdr', container).forEach(hdr => hdr.classList.toggle('site-hidden', !showHdr));
   }
 
-  $('#vis-count').textContent = vis;
+  const vc = $('#vis-count');
+  if (vc) vc.textContent = vis;
+}
+
+/* ═══════════════════════════════════════════════════════
+   POPUP PLACEMENT — shared by every position:fixed dropdown
+   (.sc-menu, .open-menu, .ide-menu, .php-picker)
+═══════════════════════════════════════════════════════ */
+/**
+ * The free rectangle a popup may occupy: the viewport minus the fixed chrome
+ * that overlays it — the header, the activity-log bar at the bottom (which
+ * sits ABOVE these menus in z-order, so a popup placed under it disappears)
+ * and the terminal sidebar on the right. Each is measured from the DOM, so a
+ * collapsed (37px) and an expanded (260px) activity bar both come out right.
+ */
+function _popupBounds(edge) {
+  const vh = window.innerHeight;
+  const vw = window.innerWidth;
+
+  // Header is not animated, so its live rect is always accurate.
+  const hdr       = document.querySelector('.hdr');
+  const hdrBottom = hdr?.offsetHeight ? hdr.getBoundingClientRect().bottom : 0;
+
+  // The activity bar and terminal panel slide in on a CSS transform, so their
+  // rects lie mid-transition — derive the settled edge from the .open class.
+  const log = document.getElementById('act-log');
+  const logVisible = !log ? 0
+    : log.classList.contains('open')
+      ? log.offsetHeight
+      : (log.querySelector('.act-log-hdr')?.offsetHeight || 0);
+
+  const tp = document.querySelector('.tp');
+  const tpVisible = tp?.classList.contains('open') ? tp.offsetWidth : 0;
+
+  return {
+    top:    Math.max(edge, hdrBottom + edge),
+    bottom: vh - logVisible - edge,
+    left:   edge,
+    right:  vw - tpVisible - edge,
+  };
+}
+
+/**
+ * Anchor `el` to `anchor`, opening downward when there is room and flipping
+ * above when there is not, then clamping so the box always stays inside the
+ * free area returned by _popupBounds(). A popup taller than that area gets an
+ * inline max-height so it scrolls internally instead of running off-screen.
+ *
+ * The element MUST already be visible (these popups are display:none while
+ * closed, so offsetWidth/offsetHeight read 0 and every calculation below
+ * would be wrong). Call this straight after adding the .open class — both
+ * happen in one synchronous block, so the browser still paints only once.
+ *
+ * @param {'right'|'left'} align  which popup edge lines up with the anchor
+ * @param {number}         gap    px between anchor and popup
+ * @param {boolean}        cap    cap the height to the free space — only for
+ *                                popups whose content can scroll; a
+ *                                fixed-size form would just get clipped
+ */
+function placePopup(el, anchor, align = 'left', gap = 6, cap = true) {
+  const EDGE   = 8;
+  const MIN_H  = 96;              // never collapse to an unusable sliver
+  const bounds = _popupBounds(EDGE);
+
+  // Cap the height BEFORE measuring, so offsetHeight is the final height.
+  el.style.maxHeight = cap
+    ? Math.max(MIN_H, bounds.bottom - bounds.top) + 'px'
+    : '';
+
+  const rect = anchor.getBoundingClientRect();
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+
+  const spaceBelow = bounds.bottom - (rect.bottom + gap);
+  const spaceAbove = (rect.top - gap) - bounds.top;
+
+  // Prefer below; flip above only when that genuinely gives more room.
+  let top = (h <= spaceBelow || spaceBelow >= spaceAbove)
+    ? rect.bottom + gap
+    : rect.top - gap - h;
+
+  let left = align === 'right' ? rect.right - w : rect.left;
+
+  el.style.top  = Math.max(bounds.top,  Math.min(top,  bounds.bottom - h)) + 'px';
+  el.style.left = Math.max(bounds.left, Math.min(left, bounds.right  - w)) + 'px';
 }
 
 /* ═══════════════════════════════════════════════════════
@@ -185,14 +298,9 @@ function _openHoverMenu(wrap) {
   $$('.open-menu.open, .ide-menu.open').forEach(m => m.classList.remove('open'));
   const menu = wrap.querySelector('.open-menu, .ide-menu');
   if (!menu) return;
-  const btn  = wrap.querySelector('button');
-  const rect = btn.getBoundingClientRect();
-  const menuW = menu.offsetWidth || 180;
-  let left = rect.left;
-  if (left + menuW > window.innerWidth - 8) left = window.innerWidth - menuW - 8;
-  menu.style.top  = (rect.bottom + 4) + 'px';
-  menu.style.left = left + 'px';
-  menu.classList.add('open');
+  const btn = wrap.querySelector('button');
+  menu.classList.add('open');          // must be visible before measuring
+  placePopup(menu, btn, 'left', 4);
 }
 
 function _closeHoverMenu(wrap) {
@@ -207,11 +315,15 @@ $$('.open-wrap, .ide-wrap').forEach(wrap => {
 });
 
 // Close all on outside click / scroll
+function _closeAllHoverMenus() {
+  $$('.open-menu.open, .ide-menu.open').forEach(m => m.classList.remove('open'));
+}
 document.addEventListener('click', e => {
-  if (!e.target.closest('.open-wrap') && !e.target.closest('.ide-wrap')) {
-    $$('.open-menu.open, .ide-menu.open').forEach(m => m.classList.remove('open'));
-  }
+  if (!e.target.closest('.open-wrap') && !e.target.closest('.ide-wrap')) _closeAllHoverMenus();
 });
+// position:fixed — cannot follow the button once the page moves
+window.addEventListener('scroll', _closeAllHoverMenus, { passive: true });
+window.addEventListener('resize', _closeAllHoverMenus);
 
 // Handle browser item clicks
 document.addEventListener('click', e => {
@@ -340,6 +452,7 @@ function refreshLogSizes() {
   const names = [...cards].map(c => c.dataset.site).join(',');
   api('log_sizes', { sites: names }, 'GET').then(r => {
     if (!r.ok) return;
+    document.dispatchEvent(new CustomEvent('logsizes', { detail: r.sizes }));
     Object.entries(r.sizes).forEach(([site, bytes]) => {
       const btn = $(`.js-debug-log[data-site="${CSS.escape(site)}"]`);
       if (!btn) return;
@@ -447,16 +560,8 @@ document.addEventListener('click', async e => {
     document.getElementById('task-tip-site').textContent = site;
     document.getElementById('task-tip-counts').innerHTML = '<span style="color:var(--txtm);font-size:11px">Loading…</span>';
     document.getElementById('task-tip-body').innerHTML = '';
-    // Position near button
-    const rect = tasksBtn.getBoundingClientRect();
-    const tipW = 280;
-    let left = rect.left;
-    if (left + tipW > window.innerWidth - 12) left = window.innerWidth - tipW - 12;
-    if (left < 8) left = 8;
-    let top = rect.bottom + 6;
-    tip.style.left = left + 'px';
-    tip.style.top  = top + 'px';
-    tip.classList.add('visible');
+    tip.classList.add('visible');        // must be visible before measuring
+    placePopup(tip, tasksBtn);
     // Wire "Open board" button
     document.getElementById('task-tip-goto').onclick = () => {
       tip.classList.remove('visible');
@@ -490,6 +595,11 @@ document.addEventListener('click', async e => {
         </div>`).join('')
         + (tasks.length > 8 ? `<div style="font-size:11px;color:var(--txtm);padding:6px 0 2px;text-align:center">+${tasks.length - 8} more</div>` : '');
     }
+    // The tip grew from "Loading…" to its real height — place it again so a
+    // tall list still flips/clamps inside the free space.
+    if (tip._anchor === tasksBtn && tip.classList.contains('visible')) {
+      placePopup(tip, tasksBtn);
+    }
     return;
   }
 });
@@ -502,6 +612,17 @@ document.addEventListener('click', e => {
   tip.classList.remove('visible');
   tip._anchor = null;
 }, true);
+
+// position:fixed — the task tooltip cannot follow its anchor once the page
+// moves, so close it rather than leave it stranded over the layout.
+function closeTaskTip() {
+  const tip = document.getElementById('task-tip');
+  if (!tip || !tip.classList.contains('visible')) return;
+  tip.classList.remove('visible');
+  tip._anchor = null;
+}
+window.addEventListener('scroll', closeTaskTip, { passive: true });
+window.addEventListener('resize', closeTaskTip);
 
 // Close preset tooltip on outside click
 document.addEventListener('click', e => {
@@ -606,6 +727,78 @@ const phpObserver = new IntersectionObserver(entries => {
 }, { threshold: 0.1 });
 $$('.sc[data-type="wordpress"]').forEach(c => phpObserver.observe(c));
 
+/* ═══════════════════════════════════════════════════════
+   CARD META — active theme, DB size, last activity
+   Slower facts (DB + file walk), fetched once a card scrolls into view.
+═══════════════════════════════════════════════════════ */
+function fmtSize(b) {
+  if (b >= 1073741824) return (b / 1073741824).toFixed(1) + ' GB';
+  if (b >= 1048576)    return (b / 1048576).toFixed(b >= 104857600 ? 0 : 1) + ' MB';
+  return Math.max(1, Math.round(b / 1024)) + ' KB';
+}
+
+function fmtAgo(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60)         return 'just now';
+  if (s < 3600)       return Math.floor(s / 60) + 'm ago';
+  if (s < 86400)      return Math.floor(s / 3600) + 'h ago';
+  if (s < 86400*30)   return Math.floor(s / 86400) + 'd ago';
+  if (s < 86400*365)  return Math.floor(s / (86400*30)) + 'mo ago';
+  return Math.floor(s / (86400*365)) + 'y ago';
+}
+
+const metaSeen = new Set();
+async function loadCardMeta(site) {
+  if (metaSeen.has(site)) return;
+  metaSeen.add(site);
+  const r = await api('card_meta', { site }, 'GET');
+  $$(`.sc-meta[data-site="${CSS.escape(site)}"]`).forEach(row => {
+    const set = (cell, text, cls) => {
+      const v = cell?.querySelector('.sc-mc-v');
+      if (!v) return;
+      v.textContent = text;
+      v.classList.remove('is-loading');
+      if (cls) v.classList.add(cls);
+    };
+
+    const theme = row.querySelector('.js-meta-theme');
+    if (theme) {
+      set(theme, r.ok && r.theme ? r.theme : '—');
+      if (r.ok && r.theme) {
+        const n = +theme.dataset.count;
+        theme.title = `Active theme: ${r.theme} · ${n} theme${n === 1 ? '' : 's'} installed`;
+      }
+    }
+
+    const db = row.querySelector('.js-meta-db');
+    if (db) {
+      if (r.ok && r.db_bytes) set(db, fmtSize(r.db_bytes));
+      else if (r.ok && r.db_error) { set(db, 'Offline', 'is-off'); db.title += ' — not reachable: ' + r.db_error; }
+      else set(db, '—');
+    }
+
+    const act = row.querySelector('.js-meta-act');
+    if (act) {
+      if (r.ok && r.activity) {
+        set(act, fmtAgo(r.activity));
+        act.title = 'Last change (files or content): ' + new Date(r.activity * 1000).toLocaleString();
+        const age = Date.now() / 1000 - r.activity;
+        act.classList.toggle('is-recent', age < 86400);
+        act.classList.toggle('is-stale', age > 86400 * 90);
+      } else set(act, '—');
+    }
+  });
+}
+
+const metaObserver = new IntersectionObserver(entries => {
+  entries.forEach(e => {
+    if (!e.isIntersecting) return;
+    metaObserver.unobserve(e.target);
+    loadCardMeta(e.target.dataset.site);
+  });
+}, { threshold: 0.1 });
+$$('.sc').forEach(c => metaObserver.observe(c));
+
 /* PHP Picker ──────────────────────────────────────────────────────────── */
 const phpPicker = (() => {
   let _site = null;
@@ -616,26 +809,25 @@ const phpPicker = (() => {
   function open(badge, site) {
     _site = site;
     el.innerHTML = '<div style="padding:6px 12px;font-size:10px;color:var(--txtm)">Loading…</div>';
-    positionAt(badge);
     el.classList.add('open');
+    positionAt(badge);
 
     api('available_php', {}, 'GET').then(r => {
       if (!r.ok || !r.versions.length) {
         el.innerHTML = '<div style="padding:6px 12px;font-size:10px;color:var(--txtm)">No PHP versions found</div>';
+        positionAt(badge);
         return;
       }
+      // versions: [{ id: 'default' | 'X.Y', label }]
       const cur = S.php[site] || '';
       el.innerHTML = r.versions.map(v =>
-        `<div class="php-picker-item${cur.startsWith(v) ? ' current' : ''}" data-ver="${esc(v)}">PHP ${esc(v)}</div>`
+        `<div class="php-picker-item${String(v.label).startsWith(cur) && cur ? ' current' : ''}" data-ver="${esc(v.id)}">PHP ${esc(v.label)}</div>`
       ).join('');
+      positionAt(badge);   // height changed once the list rendered
     });
   }
 
-  function positionAt(anchor) {
-    const rect = anchor.getBoundingClientRect();
-    el.style.top  = (rect.bottom + 6) + 'px';
-    el.style.left = rect.left + 'px';
-  }
+  function positionAt(anchor) { placePopup(el, anchor); }
 
   function close() { el.classList.remove('open'); _site = null; }
 
@@ -645,15 +837,27 @@ const phpPicker = (() => {
     const ver  = item.dataset.ver;
     const site = _site;
     close();
-    updatePhpBadge(site, ver + ' ⟳');
-    const r = await api('set_php_version', { site, version: ver }, 'POST');
+    const log = actLog.action(`Switch PHP — ${site}`);
+    // valet isolate restarts PHP-FPM through sudo.
+    let sudoPass = '';
+    const sudoCheck = await api('check_sudo', {});
+    if (sudoCheck.needs_password) {
+      sudoPass = await log.passwordPrompt('Administrator password required for valet isolate');
+      if (sudoPass === null) { log.done(false, 'Cancelled'); return; }
+    }
+    updatePhpBadge(site, '⟳');
+    const r = await api('set_php_version', { site, version: ver, sudo_pass: sudoPass }, 'POST');
     if (r.ok) {
-      S.php[site] = ver;
-      updatePhpBadge(site, ver);
-      toast(`PHP ${ver} set for ${site}`);
+      S.php[site] = r.version;
+      updatePhpBadge(site, r.version);
+      log.step(`PHP ${r.version}`, true);
+      log.done(true);
+      toast(`PHP ${r.version} set for ${site}`);
     } else {
       S.php[site] = undefined;
       updatePhpBadge(site, '?');
+      log.step(r.error || 'Failed', false, '', r.error || '');
+      log.done(false, r.error || 'Failed to set PHP version');
       toast(r.error || 'Failed to set PHP version', 'err');
     }
   });
@@ -662,6 +866,9 @@ const phpPicker = (() => {
     if (!e.target.closest('.js-php-badge') && !e.target.closest('.php-picker')) close();
   });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
+  // position:fixed — cannot follow the badge once the page moves
+  window.addEventListener('scroll', close, { passive: true });
+  window.addEventListener('resize', close);
 
   return { open, close };
 })();
@@ -981,12 +1188,8 @@ document.addEventListener('click', e => {
     const wasOpen = menu === _openScMenu;
     closeScMenu();
     if (!wasOpen) {
-      const rect = btn.getBoundingClientRect();
-      const menuW = 210;
-      const left  = Math.max(8, Math.min(rect.right - menuW, window.innerWidth - menuW - 8));
-      menu.style.top  = (rect.bottom + 6) + 'px';
-      menu.style.left = left + 'px';
-      menu.classList.add('open');
+      menu.classList.add('open');          // must be visible before measuring
+      placePopup(menu, btn, 'right');      // right-aligned under the dots button
       _openScMenu = menu;
     }
     return;
@@ -999,3 +1202,8 @@ document.addEventListener('click', e => {
 });
 
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeScMenu(); });
+
+// The menu is position:fixed, so it cannot follow its button once the page
+// moves — close it instead of leaving it stranded.
+window.addEventListener('scroll', closeScMenu, { passive: true });
+window.addEventListener('resize', closeScMenu);

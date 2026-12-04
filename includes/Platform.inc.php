@@ -56,8 +56,18 @@ interface Platform
     /** Open path in a terminal running wp shell */
     public function openWpCli(string $path): void;
 
+    /** Open a visible terminal window running $cmd (for installers that need the user) */
+    public function runInTerminal(string $cmd): void;
+
     /** Show native folder-picker dialog; returns chosen path or null if cancelled */
     public function pickFolder(): ?string;
+
+    /**
+     * Show native file-picker dialog (multi-select); returns chosen paths,
+     * or an empty array if cancelled. $extensions filters the dialog to those
+     * extensions, e.g. ['zip']; an empty array allows any file.
+     */
+    public function pickFiles(array $extensions = []): array;
 
     // ── Command execution ─────────────────────────────────────────────────
 
@@ -66,4 +76,15 @@ interface Platform
 
     /** Whether the current OS/user setup requires a sudo password for Valet ops */
     public function needsSudoPassword(): bool;
+
+    // ── PHP versions ──────────────────────────────────────────────────────
+
+    /** Switchable PHP versions: [ ['id' => 'default'|'X.Y', 'label' => '…'], … ] */
+    public function availablePhp(): array;
+
+    /** Major.minor PHP the site is served with, or null if it cannot be told. */
+    public function sitePhp(string $site): ?string;
+
+    /** Shell command that switches $site to version $id ('default' = un-isolate). */
+    public function phpSwitchCommand(string $site, string $id): string;
 }

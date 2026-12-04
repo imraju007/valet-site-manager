@@ -1,0 +1,1782 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   OVERVIEW — the redesigned surface layer.
+   Loaded last: it restyles the shared primitives (page, buttons, cards,
+   toolbar) on top of the component files and adds the overview tiles and
+   the tinted selected-site panel.
+═══════════════════════════════════════════════════════════════════════ */
+
+/* ─── Page ─────────────────────────────────────────────────────────── */
+body {
+    background: var(--bg);
+    color: var(--txt);
+    -webkit-font-smoothing: antialiased;
+}
+
+body::before { display: none }   /* old dot grid */
+
+.tile-num {
+    font-family: 'Doto', 'JetBrains Mono', monospace;
+    font-weight: 800;
+    letter-spacing: .02em;
+}
+
+code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .92em;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--sur2);
+}
+
+/* ─── Primary action: ink pill ─────────────────────────────────────── */
+.pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 42px;
+    padding: 0 20px;
+    border-radius: 21px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-txt);
+    background: var(--ink);
+    box-shadow: 0 12px 24px -14px rgba(0, 0, 0, .6);
+    transition: transform .15s, box-shadow .15s, opacity .15s;
+    white-space: nowrap;
+}
+
+.pill:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 16px 28px -14px rgba(0, 0, 0, .65)
+}
+
+.pill:active { transform: none }
+
+.pill svg { flex-shrink: 0 }
+
+.pill-wide {
+    width: 100%;
+    height: 50px;
+    border-radius: 25px
+}
+
+/* Legacy primary buttons adopt the pill look */
+.btn-c {
+    background: var(--ink);
+    border-color: transparent;
+    color: var(--ink-txt);
+    border-radius: 999px;
+    font-weight: 600;
+}
+
+.btn-c:hover,
+[data-theme="dark"] .btn-c:hover {
+    background: var(--ink);
+    color: var(--ink-txt);
+    border-color: transparent;
+    box-shadow: 0 10px 22px -12px rgba(0, 0, 0, .6);
+    filter: none;
+    transform: translateY(-1px);
+}
+
+/* ─── Overview tiles ───────────────────────────────────────────────── */
+.tiles {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 26px;
+    border: 0;
+}
+
+.tile {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 22px;
+    min-height: 122px;
+    padding: 18px 20px;
+    border-radius: var(--r-lg);
+    background: var(--sur);
+    box-shadow: var(--shadow);
+    text-align: left;
+    color: var(--txt);
+    border: 1px solid transparent;
+    margin: 0;
+    transition: background .18s, border-color .18s, transform .18s;
+}
+
+button.tile { cursor: pointer }
+
+button.tile:hover {
+    transform: translateY(-2px)
+}
+
+.tile-label {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--txt);
+}
+
+.tile-val {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    color: var(--txtb);
+    min-width: 0;
+}
+
+.tile-ic {
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    align-self: center;
+    color: var(--txt);
+    opacity: .85;
+}
+
+.tile-num {
+    font-size: 34px;
+    line-height: 1;
+    color: var(--txtb);
+}
+
+.tile-unit {
+    font-size: 13px;
+    color: var(--txt);
+    margin-left: -6px;
+}
+
+/* active type filter = selected tile */
+.tile.type-tab.active {
+    background: var(--tint2);
+    border-color: color-mix(in oklab, var(--cyan) 35%, transparent);
+    color: var(--txt);
+}
+
+.tile.type-tab.active .tile-ic { color: var(--cyan); opacity: 1 }
+
+/* kill the old underline-tab look on these */
+.tile.type-tab,
+.tile.type-tab.active { border-bottom-width: 1px }
+
+@media (max-width: 1280px) {
+    .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+
+@media (max-width: 560px) {
+    .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+    .tile { min-height: 100px; padding: 14px 16px }
+    .tile-num { font-size: 26px }
+}
+
+/* ─── Sites section ─────────────────────────────────────────────── */
+.ov-main { min-width: 0 }
+
+.ov-h {
+    font-size: 20px;
+    font-weight: 500;
+    letter-spacing: -.02em;
+    color: var(--txtb);
+}
+
+.empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    padding: 80px 20px;
+    text-align: center;
+    color: var(--txt);
+    border-radius: var(--r-lg);
+    background: var(--sur);
+    box-shadow: var(--shadow);
+}
+
+.empty-state > svg { color: var(--txtm) }
+.empty-state p { max-width: 460px }
+
+/* ─── Toolbar ──────────────────────────────────────────────────────── */
+.toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+}
+
+.toolbar-left,
+.toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.sites-count {
+    font-size: 13px;
+    color: var(--txt);
+}
+
+.sites-count strong { color: var(--txtb); font-weight: 600 }
+
+.tb-btn {
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 19px;
+    border: 0;
+    background: var(--sur);
+    box-shadow: var(--shadow);
+    color: var(--txts);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.tb-btn:hover { background: var(--sur); color: var(--txtb) }
+
+.tb-btn.has-filter {
+    background: var(--tint2);
+    color: var(--txtb);
+}
+
+.tb-menu {
+    border-radius: 16px;
+    border: 1px solid var(--bd);
+    background: var(--sur);
+    box-shadow: var(--shadow-lg);
+    padding: 6px;
+}
+
+.tb-menu-item { border-radius: 10px }
+
+.view-toggle {
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 21px;
+    background: var(--sur);
+    box-shadow: var(--shadow);
+    border: 0;
+}
+
+.vt-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    color: var(--txtm);
+    background: transparent;
+}
+
+.vt-btn.active {
+    background: var(--ink);
+    color: var(--ink-txt);
+}
+
+/* ─── Groups ───────────────────────────────────────────────────────── */
+.site-group-hdr {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 2px 2px;
+}
+
+.site-group-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    color: var(--txtm);
+}
+
+.site-group-count {
+    font-size: 11px;
+    color: var(--txtm);
+    background: transparent;
+    border: 1px solid var(--bd2);
+    border-radius: 10px;
+    padding: 0 7px;
+}
+
+/* 4 columns by default (also the archive grid and the first paint before
+   sites.js applies the saved choice), stepping down on narrower screens */
+.sites-grid .site-group {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+}
+
+@media (max-width: 1120px) { .sites-grid .site-group { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
+@media (max-width: 860px)  { .sites-grid .site-group { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+@media (max-width: 560px)  { .sites-grid .site-group { grid-template-columns: minmax(0, 1fr) } }
+
+/* While the terminal sidebar is open the grid is narrower */
+body.tp-open .sites-grid .site-group { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+
+/* ─── Site card ────────────────────────────────────────────────────── */
+/* No transform on .sc (not even on hover): a transformed element becomes
+   the containing block of its position:fixed children, which pins the
+   3-dot / Open / IDE menus inside the card and makes them jump. */
+.sc {
+    background: var(--sur);
+    border: 1px solid transparent;
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow);
+    min-height: 150px;
+    transition: background .2s, border-color .2s, box-shadow .2s;
+    outline: none;
+}
+
+.sc:hover,
+.sc:has(.sc-menu.open) {
+    border-color: var(--bd2);
+    box-shadow: var(--shadow);
+}
+
+.sc:hover::after,
+.sc::after { box-shadow: none }
+
+.sc-accent { display: none }
+
+.sc:focus-visible { border-color: var(--cyan) }
+
+.sc-top { padding: 16px 16px 8px }
+
+.sc-name {
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -.015em;
+}
+
+.sc-dot {
+    width: 7px;
+    height: 7px;
+    box-shadow: none;
+    animation: none;
+}
+
+.sc-url {
+    color: var(--txt);
+    opacity: 1;
+    padding-left: 15px;
+}
+
+.sc-path { padding: 0 16px 8px; color: var(--txtm) }
+
+.sc-actions {
+    padding: 6px 12px 14px;
+    gap: 6px;
+}
+
+/* badges → quiet chips */
+.sc-type-badge,
+.sc-php-badge {
+    border-radius: 999px !important;
+    padding: 2px 8px !important;
+    font-size: 9.5px !important;
+    letter-spacing: .04em;
+    border: 1px solid var(--bd2) !important;
+    background: transparent !important;
+    color: var(--txt) !important;
+}
+
+.sc-ssl-badge,
+.sc-debug-badge,
+.sc-note-badge {
+    border-radius: 50% !important;
+    width: 20px !important;
+    height: 20px !important;
+}
+
+.sc-ssl-badge { background: var(--grnd) !important; color: var(--grn) !important }
+.sc-debug-badge { background: var(--ambd) !important; color: var(--amb) !important }
+
+/* card buttons → soft round controls */
+.sc-actions .btn {
+    height: 32px;
+    min-width: 32px;
+    padding: 0 11px;
+    border-radius: 16px;
+    border: 0;
+    background: var(--shell);
+    color: var(--txts);
+    box-shadow: 0 1px 0 var(--hl) inset;
+}
+
+.sc-actions .btn:hover { background: var(--ink); color: var(--ink-txt) }
+
+.sc-actions .btn:hover {
+    background: var(--ink);
+    color: var(--ink-txt);
+    box-shadow: none;
+}
+
+.sc-actions .btn-c {
+    background: var(--ink);
+    color: var(--ink-txt);
+}
+
+.sc-actions .btn-g,
+.sc-actions .btn-v { color: var(--txts) }
+
+body[data-btn-style="icon-only"] .sc-actions .btn {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+}
+
+.sc-dots-wrap { margin-left: auto }
+
+/* 3-dot button: always visible, a solid ink chip on hover / focus / while
+   its menu is open (background and icon colour always change together,
+   so the dots can never vanish into the card). */
+.sc-actions .sc-dots {
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    color: var(--txts);
+    background: var(--shell);
+    box-shadow: 0 0 0 1px var(--bd2) inset;
+}
+
+.sc-actions .sc-dots svg {
+    width: 15px;
+    height: 15px;
+}
+
+.sc-actions .sc-dots:hover,
+.sc-actions .sc-dots:focus-visible,
+.sc-dots-wrap:has(.sc-menu.open) .sc-dots {
+    color: var(--ink-txt);
+    background: var(--ink);
+    box-shadow: none;
+}
+
+.sc-actions .sc-dots:focus-visible {
+    outline: 2px solid var(--cyan);
+    outline-offset: 2px;
+}
+
+/* dropdown menus */
+.sc-menu,
+.open-menu,
+.ide-menu,
+.php-picker {
+    border-radius: 16px !important;
+    border: 1px solid var(--bd) !important;
+    background: var(--sur) !important;
+    box-shadow: var(--shadow-lg) !important;
+    padding: 6px !important;
+}
+
+.sc-menu-item,
+.om-item,
+.ide-item,
+.php-picker-item { border-radius: 10px !important }
+
+/* list view */
+.sites-list .sc {
+    min-height: 0;
+    border-radius: 18px;
+}
+
+
+
+/* ─── Other panels: soft surfaces ──────────────────────────────────── */
+.tasks-hdr,
+.sp-card,
+.gs-card,
+.an-card {
+    border-radius: var(--r-lg) !important;
+}
+
+/* inputs */
+input[type="text"],
+input[type="password"],
+input[type="email"],
+input[type="url"],
+input[type="number"],
+select,
+textarea {
+    border-radius: 12px;
+}
+
+/* modals */
+.modal,
+.modal-box,
+.modal-content {
+    border-radius: var(--r-lg);
+}
+
+/* toasts sit on the canvas, so give them the shell surface */
+.toast {
+    border-radius: 14px;
+    background: var(--ink);
+    color: var(--ink-txt);
+    border: 0;
+}
+
+/* ─── Settings: each section is its own soft card ──────────────────── */
+.settings-layout { border: 0 !important; background: none !important; display: flex; flex-direction: column; gap: 12px }
+
+.settings-section,
+.settings-section + .settings-section {
+    border: 0 !important;
+    border-radius: var(--r-lg);
+    background: var(--sur);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+}
+
+.settings-acc-hdr {
+    padding: 20px 24px !important;
+    font-size: 14px !important;
+    font-weight: 500 !important;
+    letter-spacing: -.01em !important;
+    text-transform: none !important;
+    color: var(--txtb) !important;
+    background: transparent !important;
+}
+
+/* ─── Tasks: soft columns ─────────────────────────────────────────── */
+.tasks-hdr { border: 0 !important; padding-bottom: 6px }
+
+.tasks-tabs { border: 0 !important; gap: 4px; padding: 4px; width: fit-content; border-radius: 22px; background: var(--sur); box-shadow: var(--shadow) }
+.tasks-tab { border: 0 !important; border-radius: 18px; padding: 7px 16px !important; margin: 0 !important }
+.tasks-tab.active { background: var(--ink) !important; color: var(--ink-txt) !important }
+
+.kb-col {
+    border: 0 !important;
+    border-radius: var(--r-lg) !important;
+    background: var(--sur) !important;
+    box-shadow: var(--shadow);
+}
+
+.kb-col-hdr { background: transparent !important; border: 0 !important; padding: 16px 16px 8px !important }
+
+.project-select { border-radius: 21px !important; height: 42px; border: 0 !important; background: var(--sur) !important; box-shadow: var(--shadow) }
+
+/* ─── Small screens: rail becomes a bottom dock ─────────────────────
+   Lives here (the last stylesheet) so it wins over header.css.        */
+@media (max-width: 760px) {
+    :root { --gut: 10px; }
+
+    .shell {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas: "hdr" "app";
+        border-radius: var(--r-lg);
+        margin-bottom: 96px;
+    }
+
+    .rail {
+        position: fixed;
+        z-index: 60;
+        top: auto;
+        bottom: 52px;
+        left: 50%;
+        transform: translateX(-50%);
+        height: auto;
+        flex-direction: row;
+        gap: 10px;
+        padding: 8px;
+        border-radius: 32px;
+        background: var(--shell);
+        box-shadow: var(--shadow-lg), 0 0 0 1px var(--bd);
+    }
+
+    .rail-logo { display: none }
+    .rail-nav { flex-direction: row; margin: 0; gap: 8px }
+    .nav-tip { display: none }
+
+    .hdr { padding: 20px 16px 4px; flex-wrap: wrap }
+    .hdr-title h1 { font-size: 30px }
+    .tb-search, .tb-search input, .tb-search input:focus { width: 100% }
+    .hdr-right { width: 100% }
+
+    .panel { padding: 14px 16px 32px }
+    .act-log { z-index: 50 }
+}
+
+/* ─── Fixed-height shell: each panel scrolls (desktop) ─────────────────
+   The shell fills the viewport (minus the gutters and the collapsed
+   activity-log bar) and the open panel scrolls inside it. On phones the
+   page scrolls normally (see the media block above). */
+@media (min-width: 761px) {
+    /* The page itself never scrolls: no main scrollbar. Everything that
+       can grow (site list, other panels) scrolls inside its own box. */
+    html,
+    body {
+        height: 100%;
+        overflow: hidden;
+    }
+
+    .shell {
+        height: calc(100vh - var(--gut) * 2 - 40px);
+        /* no min-height: on a short window the shell must still fit,
+           otherwise its bottom would be cut off with no way to scroll */
+        min-height: 0;
+    }
+
+    .rail {
+        position: relative;
+        top: 0;
+        height: 100%;
+    }
+
+    .app {
+        min-height: 0;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .panel:not(.hidden) {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+    }
+
+    /* The Sites panel scrolls as a whole (title, tiles, toolbar and list
+       together), like every other panel — no inner scroll on the list. */
+    #sites-container { padding-bottom: 12px }
+}
+
+/* ─── Column switcher (2 / 3 / 4 / 5 columns) ─────────────────────── */
+.vt-sep {
+    width: 1px;
+    align-self: stretch;
+    margin: 7px 3px;
+    background: var(--bd2);
+}
+
+#sites-container.sites-grid[data-cols="2"] .site-group { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+#sites-container.sites-grid[data-cols="3"] .site-group { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+#sites-container.sites-grid[data-cols="4"] .site-group { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+#sites-container.sites-grid[data-cols="5"] .site-group { grid-template-columns: repeat(5, minmax(0, 1fr)) }
+
+/* The chosen count is a maximum: narrow screens (or an open terminal)
+   cap it so cards never get too thin, and the switcher hides the
+   options that could not take effect. */
+@media (max-width: 1400px) {
+    #sites-container.sites-grid[data-cols="5"] .site-group { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+    .vt-btn[data-view="grid-5"] { display: none }
+}
+
+@media (max-width: 1120px) {
+    #sites-container.sites-grid[data-cols="4"] .site-group,
+    #sites-container.sites-grid[data-cols="5"] .site-group { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    .vt-btn[data-view="grid-4"] { display: none }
+}
+
+@media (max-width: 860px) {
+    #sites-container.sites-grid[data-cols] .site-group { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+    .vt-btn[data-view="grid-3"] { display: none }
+}
+
+@media (max-width: 560px) {
+    #sites-container.sites-grid[data-cols] .site-group { grid-template-columns: minmax(0, 1fr) }
+    .vt-btn[data-view="grid-2"] { display: none }
+}
+
+body.tp-open #sites-container.sites-grid[data-cols="4"] .site-group,
+body.tp-open #sites-container.sites-grid[data-cols="5"] .site-group { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+/* up to ~1920px the shell beside an open terminal is too narrow for 3 */
+@media (max-width: 1920px) {
+    body.tp-open .sites-grid .site-group,
+    body.tp-open #sites-container.sites-grid[data-cols] .site-group { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   GLASS LAYER
+   Translucent, frosted surfaces over soft accent-coloured light.
+
+   Rule that keeps the menus working: backdrop-filter (like transform)
+   turns an element into the containing block of its position:fixed
+   descendants. So it is only used on elements that never contain the
+   fixed popups (tiles, rail buttons, search, toolbar controls, the popups
+   themselves, modals, the activity log). Cards and the shell — which do
+   contain the 3-dot / Open / IDE menus — get translucent glass fills and
+   specular edges instead, over the glow layers painted behind them.
+═══════════════════════════════════════════════════════════════════════ */
+:root {
+    --glass: rgba(30, 32, 37, .46);
+    --glass-strong: rgba(36, 38, 44, .62);
+    --glass-shell: rgba(18, 19, 22, .58);
+    --glass-bd: rgba(255, 255, 255, .08);
+    --glass-hi: rgba(255, 255, 255, .10);
+    --glass-blur: blur(24px) saturate(160%);
+    --orb1: color-mix(in oklab, var(--cyan) 42%, transparent);
+    --orb2: color-mix(in oklab, var(--vio) 34%, transparent);
+    --orb3: color-mix(in oklab, var(--cyan) 22%, transparent);
+}
+
+[data-theme="light"] {
+    --glass: rgba(255, 255, 255, .42);
+    --glass-strong: rgba(255, 255, 255, .66);
+    --glass-shell: rgba(246, 247, 245, .5);
+    --glass-bd: rgba(255, 255, 255, .8);
+    --glass-hi: rgba(255, 255, 255, .95);
+    --orb1: color-mix(in oklab, var(--cyan) 30%, transparent);
+    --orb2: color-mix(in oklab, var(--vio) 20%, transparent);
+    --orb3: color-mix(in oklab, var(--cyan) 16%, transparent);
+}
+
+/* Canvas: soft light the shell is frosted against */
+body {
+    background:
+        radial-gradient(55vw 55vh at 88% -8%, var(--orb1), transparent 65%),
+        radial-gradient(45vw 50vh at -6% 108%, var(--orb2), transparent 62%),
+        var(--bg);
+    background-attachment: fixed;
+}
+
+/* Shell: no fill (removed on request) — just the frame's edge + shadow */
+.shell {
+    background: none;
+    box-shadow:
+        var(--shadow-lg),
+        inset 0 1px 0 var(--glass-hi),
+        inset 0 0 0 1px var(--glass-bd);
+}
+
+/* Shared glass surface */
+.tile,
+.sc,
+.nav-btn:not(.active),
+.icb,
+.rail-logo,
+.tb-search input,
+.tb-btn,
+.view-toggle,
+.settings-section,
+.settings-section + .settings-section,
+.kb-col,
+.tasks-tabs,
+.project-select,
+.empty-state {
+    background: linear-gradient(165deg, var(--glass-strong), var(--glass)) !important;
+    border: 1px solid var(--glass-bd) !important;
+    box-shadow:
+        0 14px 34px -22px rgba(0, 0, 0, .55),
+        inset 0 1px 0 var(--glass-hi) !important;
+}
+
+/* Real blur only where it is safe (see header comment) */
+.tile,
+.nav-btn,
+.icb,
+.rail-logo,
+.tb-search input,
+.tb-btn,
+.view-toggle {
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+}
+
+/* Active filter tile: accent-tinted glass */
+.tile.type-tab.active {
+    background:
+        radial-gradient(120% 90% at 85% 0%, rgba(255, 255, 255, .22), transparent 60%),
+        linear-gradient(165deg,
+            color-mix(in oklab, var(--cyan) 30%, var(--glass-strong)),
+            color-mix(in oklab, var(--cyan) 16%, var(--glass))) !important;
+    border-color: color-mix(in oklab, var(--cyan) 45%, var(--glass-bd)) !important;
+}
+
+/* Cards: glass, brighter rim on hover and while their menu is open */
+.sc:hover,
+.sc:has(.sc-menu.open) {
+    background: linear-gradient(165deg, var(--glass-strong), color-mix(in oklab, var(--glass-strong) 70%, var(--glass))) !important;
+    border-color: color-mix(in oklab, var(--glass-bd) 60%, var(--bd2)) !important;
+}
+
+/* Card controls: little glass pebbles */
+.sc-actions .btn:not(.btn-c):not(:hover),
+.sc-actions .sc-dots:not(:hover):not(:focus-visible) {
+    background: rgba(255, 255, 255, .06);
+    box-shadow: inset 0 1px 0 var(--glass-hi), inset 0 0 0 1px var(--glass-bd);
+}
+
+[data-theme="light"] .sc-actions .btn:not(.btn-c):not(:hover),
+[data-theme="light"] .sc-actions .sc-dots:not(:hover):not(:focus-visible) {
+    background: rgba(255, 255, 255, .55);
+}
+
+.sc-dots-wrap:has(.sc-menu.open) .sc-dots { background: var(--ink) !important }
+
+/* Floating layers: frosted for real */
+.sc-menu,
+.open-menu,
+.ide-menu,
+.php-picker,
+.tb-menu {
+    background: linear-gradient(165deg, var(--glass-strong), var(--glass)) !important;
+    border: 1px solid var(--glass-bd) !important;
+    box-shadow: 0 24px 60px -20px rgba(0, 0, 0, .55), inset 0 1px 0 var(--glass-hi) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(170%);
+    backdrop-filter: blur(28px) saturate(170%);
+}
+
+[data-theme="dark"] .sc-menu,
+[data-theme="dark"] .open-menu,
+[data-theme="dark"] .ide-menu,
+[data-theme="dark"] .php-picker,
+[data-theme="dark"] .tb-menu {
+    background: linear-gradient(165deg, rgba(40, 42, 48, .82), rgba(28, 30, 34, .78)) !important;
+}
+
+.modal {
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+}
+
+.mbox {
+    background: linear-gradient(165deg, var(--glass-strong), var(--glass)), var(--shell);
+    border: 1px solid var(--glass-bd);
+    box-shadow: 0 40px 90px -30px rgba(0, 0, 0, .6), inset 0 1px 0 var(--glass-hi);
+    border-radius: var(--r-lg);
+}
+
+.toast {
+    -webkit-backdrop-filter: blur(16px);
+    backdrop-filter: blur(16px);
+}
+
+/* Mobile dock is a floating glass pill */
+@media (max-width: 760px) {
+    .rail {
+        background: linear-gradient(165deg, var(--glass-strong), var(--glass));
+        border: 1px solid var(--glass-bd);
+        -webkit-backdrop-filter: var(--glass-blur);
+        backdrop-filter: var(--glass-blur);
+    }
+}
+
+/* backdrop-filter makes the search input its own layer; keep the icon and
+   the "/" hint above it */
+.tb-search-ic,
+.tb-search-kbd { z-index: 1 }
+
+/* ─── Frosted site cards ──────────────────────────────────────────────
+   The blur lives on a ::before layer, not on .sc itself. backdrop-filter
+   on .sc would make the card the containing block of its position:fixed
+   3-dot / Open / IDE menus (pinning them inside the card), but the
+   pseudo-element is not an ancestor of those menus, so they stay free.
+   z-index:-1 keeps the layer behind the card's content; .sc must NOT get
+   a z-index / isolation of its own, or its menus could not rise above the
+   neighbouring cards. */
+.sc,
+.sc:hover,
+.sc:has(.sc-menu.open) {
+    background: transparent !important;
+}
+
+.sc::before {
+    content: '';
+    position: absolute;
+    inset: -1px;                      /* cover the 1px border ring too */
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+    background: linear-gradient(165deg, var(--glass-strong), var(--glass));
+    -webkit-backdrop-filter: var(--glass-blur);
+    backdrop-filter: var(--glass-blur);
+    transition: background .2s;
+}
+
+.sc:hover::before,
+.sc:has(.sc-menu.open)::before {
+    background: linear-gradient(165deg, var(--glass-strong), color-mix(in oklab, var(--glass-strong) 70%, var(--glass)));
+}
+
+/* ─── Glass cards, refined ────────────────────────────────────────────
+   Real glass reads from four things, layered here:
+   1. light behind it  — coloured glows on the shell for the blur to bend
+   2. a thin, clear body — low-opacity fill + strong blur + saturation
+   3. a light-catching rim — bright on the top-left edge, fading around
+   4. a sheen + frosted grain — soft specular highlight, fine noise
+   (::before = body, ::after = rim; neither is an ancestor of the menus.) */
+:root {
+    --glass-card: rgba(255, 255, 255, .045);
+    --glass-card-2: rgba(255, 255, 255, .015);
+    --glass-rim-a: rgba(255, 255, 255, .42);
+    --glass-rim-b: rgba(255, 255, 255, .06);
+    --glass-rim-c: rgba(255, 255, 255, .18);
+    --glass-sheen: rgba(255, 255, 255, .10);
+    --glass-drop: 0 18px 40px -24px rgba(0, 0, 0, .75);
+    --grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 .045 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+[data-theme="light"] {
+    --glass-card: rgba(255, 255, 255, .46);
+    --glass-card-2: rgba(255, 255, 255, .22);
+    --glass-rim-a: rgba(255, 255, 255, 1);
+    --glass-rim-b: rgba(255, 255, 255, .35);
+    --glass-rim-c: rgba(255, 255, 255, .85);
+    --glass-sheen: rgba(255, 255, 255, .55);
+    --glass-drop: 0 18px 36px -22px rgba(40, 44, 38, .35);
+}
+
+/* the card box itself only casts the shadow */
+.sc,
+.sc:hover,
+.sc:has(.sc-menu.open) {
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: var(--glass-drop) !important;
+}
+
+/* 2 + 4 — body: clear fill, blur, sheen, grain */
+.sc::before {
+    inset: 0;
+    background:
+        radial-gradient(130% 80% at 12% -10%, var(--glass-sheen), transparent 55%),
+        var(--grain),
+        linear-gradient(160deg, var(--glass-card), var(--glass-card-2));
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, .08);
+}
+
+.sc:hover::before,
+.sc:has(.sc-menu.open)::before {
+    background:
+        radial-gradient(130% 80% at 12% -10%, var(--glass-sheen), transparent 60%),
+        var(--grain),
+        linear-gradient(160deg, color-mix(in oklab, var(--glass-card) 100%, white 4%), var(--glass-card));
+}
+
+/* 3 — rim: a 1px gradient ring (mask cuts out the middle) */
+.sc::after {
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    box-shadow: none !important;
+    background: linear-gradient(135deg,
+        var(--glass-rim-a) 0%,
+        var(--glass-rim-b) 38%,
+        var(--glass-rim-b) 62%,
+        var(--glass-rim-c) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: .9;
+    transition: opacity .2s;
+}
+
+.sc:hover::after,
+.sc:has(.sc-menu.open)::after { opacity: 1 }
+
+.sc:focus-visible::after {
+    background: var(--cyan);
+    opacity: 1;
+}
+
+/* ─── Liquid glass cards ─────────────────────────────────────────────
+   Distortion only shows when there is detail behind the glass, so the
+   site list gets a soft flowing pattern in the accent colours, and each
+   card's ::before layer refracts it through #liquid-glass (an SVG noise
+   + displacement filter in svg-sprite.php), plus a light blur.
+
+   #sites-container is isolated so the cards' z-index:-1 glass layers
+   paint ABOVE the container's pattern (otherwise the pattern, being a
+   normal block background, would cover them). isolation creates no
+   containing block, so the position:fixed menus are unaffected, and the
+   container paints after the toolbar, so an upward-opening menu still
+   overlaps it. */
+:root {
+    --liq-a: color-mix(in oklab, var(--cyan) 30%, transparent);
+    --liq-b: color-mix(in oklab, var(--vio) 24%, transparent);
+    --liq-c: color-mix(in oklab, var(--cyan) 14%, transparent);
+    --liq-tint-top: rgba(255, 255, 255, .10);
+    --liq-tint-mid: rgba(255, 255, 255, .02);
+    --liq-tint-bot: rgba(0, 0, 0, .22);
+    --liq-edge: rgba(255, 255, 255, .16);
+    --liq-glow: rgba(255, 255, 255, .10);
+}
+
+[data-theme="light"] {
+    --liq-a: color-mix(in oklab, var(--cyan) 26%, transparent);
+    --liq-b: color-mix(in oklab, var(--vio) 18%, transparent);
+    --liq-c: color-mix(in oklab, var(--cyan) 12%, transparent);
+    --liq-tint-top: rgba(255, 255, 255, .62);
+    --liq-tint-mid: rgba(255, 255, 255, .38);
+    --liq-tint-bot: rgba(255, 255, 255, .30);
+    --liq-edge: rgba(255, 255, 255, .9);
+    --liq-glow: rgba(255, 255, 255, .55);
+}
+
+#sites-container {
+    isolation: isolate;
+    border-radius: var(--r-lg);
+    /* no pattern behind the list (removed on request) — the cards refract
+       only the shell's soft glows */
+    background: none;
+}
+
+.sc::before {
+    background:
+        var(--grain),
+        linear-gradient(165deg, var(--liq-tint-top), var(--liq-tint-mid) 45%, var(--liq-tint-bot));
+    /* fallback first (Safari ignores url() here and keeps this) */
+    -webkit-backdrop-filter: blur(14px) saturate(170%);
+    backdrop-filter: blur(14px) saturate(170%);
+    /* Chromium: refract + soften + saturate, all inside one SVG filter */
+    backdrop-filter: url(#liquid-glass);
+    box-shadow:
+        inset 0 0 0 1px var(--liq-edge),
+        inset 0 1px 18px var(--liq-glow),
+        inset 0 -16px 32px rgba(0, 0, 0, .14);
+}
+
+.sc:hover::before,
+.sc:has(.sc-menu.open)::before {
+    background:
+        var(--grain),
+        linear-gradient(165deg,
+            color-mix(in oklab, var(--liq-tint-top) 100%, white 6%),
+            var(--liq-tint-mid) 45%, var(--liq-tint-bot));
+}
+
+/* the rim from the previous layer stays; just keep it a little softer */
+.sc::after { opacity: .7 }
+
+/* ─── Rail: dark track + liquid-glass lens on the selected item ───────
+   The nav sits in a black pill. The active item is a glass lens wider
+   than the track: where it overhangs, the shell shows through (frosted),
+   over the track it stays dark — with bright caps where light catches
+   the glass edge, a faint accent edge glow and a soft drop shadow.
+   Icon + label sit inside the lens. Same look on the mobile dock. */
+.rail-nav {
+    gap: 6px;
+    padding: 10px 0;
+    width: 54px;
+    align-items: center;
+    border-radius: 16px;
+    background: #0c0c0e;
+    box-shadow:
+        0 16px 30px -18px rgba(0, 0, 0, .7),
+        inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+
+.rail-nav .nav-btn,
+.rail-nav .nav-btn:not(.active) {
+    width: 40px;
+    height: 40px;
+    color: rgba(255, 255, 255, .42);
+    background: transparent !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transition: width .28s cubic-bezier(.2, .9, .3, 1.2), height .28s cubic-bezier(.2, .9, .3, 1.2),
+                border-radius .28s, color .15s, box-shadow .2s;
+}
+
+.rail-nav .nav-btn:not(.active):hover {
+    color: rgba(255, 255, 255, .85);
+    transform: none;
+}
+
+.rail-nav .nav-btn.active {
+    width: 72px;
+    height: 72px;
+    margin: 4px 0;
+    border-radius: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    color: #fff;
+    z-index: 2;
+    background:
+        radial-gradient(120% 70% at 50% 50%, rgba(0, 0, 0, .55), rgba(0, 0, 0, .25) 70%, rgba(255, 255, 255, .06)) !important;
+    -webkit-backdrop-filter: blur(3px) saturate(160%);
+    backdrop-filter: blur(3px) saturate(160%);
+    box-shadow:
+        /* bright glass caps where the light catches the edge */
+        inset 0 12px 8px -9px rgba(255, 255, 255, .75),
+        inset 0 -12px 8px -9px rgba(255, 255, 255, .6),
+        /* thin crisp rim */
+        inset 0 0 0 1px rgba(255, 255, 255, .38),
+        /* faint coloured refraction just inside the rim */
+        inset 0 0 12px 1px color-mix(in oklab, var(--cyan) 45%, transparent),
+        /* lift */
+        0 14px 28px -10px rgba(0, 0, 0, .6),
+        0 0 0 1px rgba(0, 0, 0, .55) !important;
+}
+
+.rail-nav .nav-btn.active svg {
+    width: 20px;
+    height: 20px;
+    filter: drop-shadow(0 0 6px rgba(255, 255, 255, .35));
+}
+
+/* label inside the lens (the hover tooltip becomes the caption) */
+.rail-nav .nav-btn.active .nav-tip {
+    position: static;
+    transform: none;
+    opacity: 1;
+    padding: 0;
+    background: none;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: .01em;
+    line-height: 1;
+}
+
+.rail-nav .nav-btn .nav-count {
+    background: #1c1c20;
+    border-color: rgba(255, 255, 255, .14);
+    color: rgba(255, 255, 255, .8);
+}
+
+.rail-nav .nav-btn.active .nav-count {
+    top: -4px;
+    right: -6px;
+    background: var(--cyan);
+    border-color: transparent;
+    color: #fff;
+}
+
+/* mobile dock: same track, laid out horizontally */
+@media (max-width: 760px) {
+    .rail-nav {
+        width: auto;
+        padding: 0 10px;
+        height: 54px;
+    }
+    .rail-nav .nav-btn.active { margin: 0 4px; width: 68px; height: 68px }
+    .rail-nav .nav-btn.active .nav-tip { display: block }
+}
+
+/* ─── Layout switcher: same dark track + glass lens as the rail ──────
+   Taller than the track, so the selected button bulges above and below
+   it like the rail's lens bulges sideways. The track drops its own
+   backdrop-filter: a filtered parent would be the lens's backdrop root
+   and the lens could not frost the toolbar where it overhangs. */
+.toolbar .view-toggle {
+    gap: 2px;
+    height: 36px;
+    padding: 0 6px;
+    align-items: center;
+    border-radius: 10px;
+    background: #0c0c0e !important;
+    border: 0 !important;
+    box-shadow:
+        0 12px 24px -16px rgba(0, 0, 0, .7),
+        inset 0 1px 0 rgba(255, 255, 255, .06) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.toolbar .view-toggle .vt-sep { background: rgba(255, 255, 255, .14) }
+
+.toolbar .view-toggle .vt-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: rgba(255, 255, 255, .42);
+    background: transparent;
+    position: relative;
+    transition: width .28s cubic-bezier(.2, .9, .3, 1.2), height .28s cubic-bezier(.2, .9, .3, 1.2),
+                border-radius .28s, color .15s;
+}
+
+.toolbar .view-toggle .vt-btn:not(.active):hover { color: rgba(255, 255, 255, .85) }
+
+.toolbar .view-toggle .vt-btn.active {
+    width: 46px;
+    height: 46px;
+    margin: 0 2px;
+    border-radius: 16px;
+    z-index: 2;
+    color: #fff;
+    background:
+        radial-gradient(120% 70% at 50% 50%, rgba(0, 0, 0, .55), rgba(0, 0, 0, .25) 70%, rgba(255, 255, 255, .06));
+    -webkit-backdrop-filter: blur(3px) saturate(160%);
+    backdrop-filter: blur(3px) saturate(160%);
+    box-shadow:
+        inset 0 9px 6px -7px rgba(255, 255, 255, .75),
+        inset 0 -9px 6px -7px rgba(255, 255, 255, .6),
+        inset 0 0 0 1px rgba(255, 255, 255, .38),
+        inset 0 0 10px 1px color-mix(in oklab, var(--cyan) 45%, transparent),
+        0 10px 22px -8px rgba(0, 0, 0, .6),
+        0 0 0 1px rgba(0, 0, 0, .55);
+}
+
+.toolbar .view-toggle .vt-btn.active svg {
+    filter: drop-shadow(0 0 5px rgba(255, 255, 255, .4));
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+   GLASS LENS — selected item (rail + layout switcher), v2
+   Modelled on the reference: a clear glass squircle sitting on a black
+   track. Over the track it reads black; where it overhangs the track you
+   look THROUGH it — two rounded "windows" showing the real background,
+   slightly brightened, edged in white with a blue chromatic fringe.
+   A thin light rim and a soft shadow lift it off the track.
+
+   Build:  .lens            transparent, backdrop brighten, stacking ctx
+           .lens::before    black body with the two windows masked out
+           .lens::after     rim + window edges + fringe (SVG) + shadow
+   Rail track is vertical → windows left/right. Switcher track is
+   horizontal → windows top/bottom.
+═══════════════════════════════════════════════════════════════════════ */
+:root {
+    --lens-mask-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect x='3' y='18' width='10' height='64' rx='5.0'/%3E%3Crect x='87' y='18' width='10' height='64' rx='5.0'/%3E%3C/svg%3E");
+    --lens-mask-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect x='18' y='3' width='64' height='12' rx='6.0'/%3E%3Crect x='18' y='85' width='64' height='12' rx='6.0'/%3E%3C/svg%3E");
+    --lens-rim-v: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect x='2.1' y='18' width='10' height='64' rx='5.0' fill='none' stroke='rgb(110,160,255)' stroke-opacity='.55' stroke-width='1.1' vector-effect='non-scaling-stroke'/%3E%3Crect x='3' y='18' width='10' height='64' rx='5.0' fill='white' fill-opacity='.08' stroke='white' stroke-opacity='.8' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3Crect x='87.9' y='18' width='10' height='64' rx='5.0' fill='none' stroke='rgb(110,160,255)' stroke-opacity='.55' stroke-width='1.1' vector-effect='non-scaling-stroke'/%3E%3Crect x='87' y='18' width='10' height='64' rx='5.0' fill='white' fill-opacity='.08' stroke='white' stroke-opacity='.8' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+    --lens-rim-h: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Crect x='18' y='2.1' width='64' height='12' rx='6.0' fill='none' stroke='rgb(110,160,255)' stroke-opacity='.55' stroke-width='1.1' vector-effect='non-scaling-stroke'/%3E%3Crect x='18' y='3' width='64' height='12' rx='6.0' fill='white' fill-opacity='.08' stroke='white' stroke-opacity='.8' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3Crect x='18' y='85.9' width='64' height='12' rx='6.0' fill='none' stroke='rgb(110,160,255)' stroke-opacity='.55' stroke-width='1.1' vector-effect='non-scaling-stroke'/%3E%3Crect x='18' y='85' width='64' height='12' rx='6.0' fill='white' fill-opacity='.08' stroke='white' stroke-opacity='.8' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+}
+
+.rail-nav .nav-btn.active,
+.toolbar .view-toggle .vt-btn.active {
+    position: relative;
+    z-index: 2;
+    background: transparent !important;
+    box-shadow: none !important;
+    /* what shows through the windows: the backdrop, a touch brighter */
+    -webkit-backdrop-filter: brightness(1.18) saturate(1.2) blur(.6px);
+    backdrop-filter: brightness(1.18) saturate(1.2) blur(.6px);
+}
+
+.rail-nav .nav-btn.active::before,
+.toolbar .view-toggle .vt-btn.active::before,
+.rail-nav .nav-btn.active::after,
+.toolbar .view-toggle .vt-btn.active::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+/* black body, windows cut out */
+.rail-nav .nav-btn.active::before,
+.toolbar .view-toggle .vt-btn.active::before {
+    z-index: 0;
+    background: radial-gradient(closest-side, #060607 62%, #121214 88%, #1d1d20 100%);
+    -webkit-mask: linear-gradient(#000 0 0), var(--lens-mask-v);
+    -webkit-mask-size: 100% 100%;
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0), var(--lens-mask-v);
+    mask-size: 100% 100%;
+    mask-composite: exclude;
+}
+
+.toolbar .view-toggle .vt-btn.active::before {
+    -webkit-mask: linear-gradient(#000 0 0), var(--lens-mask-h);
+    -webkit-mask-size: 100% 100%;
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0), var(--lens-mask-h);
+    mask-size: 100% 100%;
+    mask-composite: exclude;
+}
+
+/* rim, window edges + fringe, lift */
+.rail-nav .nav-btn.active::after,
+.toolbar .view-toggle .vt-btn.active::after {
+    z-index: 1;
+    background: var(--lens-rim-v) center / 100% 100% no-repeat;
+    box-shadow:
+        inset 0 0 0 1.5px rgba(255, 255, 255, .62),
+        inset 0 0 6px rgba(255, 255, 255, .18),
+        0 16px 30px -12px rgba(0, 0, 0, .55),
+        0 4px 10px -4px rgba(0, 0, 0, .4);
+}
+
+.toolbar .view-toggle .vt-btn.active::after {
+    background: var(--lens-rim-h) center / 100% 100% no-repeat;
+}
+
+/* content above both layers */
+.rail-nav .nav-btn.active > svg,
+.rail-nav .nav-btn.active > .nav-tip,
+.toolbar .view-toggle .vt-btn.active > svg {
+    position: relative;
+    z-index: 2;
+}
+
+.rail-nav .nav-btn.active > .nav-count { z-index: 3 }
+
+.rail-nav .nav-btn.active > svg,
+.toolbar .view-toggle .vt-btn.active > svg {
+    color: #fff;
+    filter: drop-shadow(0 0 7px rgba(255, 255, 255, .55));
+}
+
+/* proportions as in the reference: lens ≈ 1.35 × track */
+.rail-nav .nav-btn.active {
+    width: 74px;
+    height: 74px;
+    border-radius: 26px;
+}
+
+.toolbar .view-toggle .vt-btn.active {
+    width: 52px;
+    height: 52px;
+    border-radius: 18px;
+}
+
+.toolbar .view-toggle .vt-btn.active > svg {
+    width: 17px;
+    height: 17px;
+}
+
+/* mobile dock: horizontal track → windows top/bottom like the switcher */
+@media (max-width: 760px) {
+    .rail-nav .nav-btn.active::before {
+        -webkit-mask: linear-gradient(#000 0 0), var(--lens-mask-h);
+        -webkit-mask-size: 100% 100%;
+        -webkit-mask-composite: xor;
+        mask: linear-gradient(#000 0 0), var(--lens-mask-h);
+        mask-size: 100% 100%;
+        mask-composite: exclude;
+    }
+    .rail-nav .nav-btn.active::after {
+        background: var(--lens-rim-h) center / 100% 100% no-repeat;
+    }
+}
+
+/* the hover tooltip's offsets (left/top for its fly-out position) must not
+   apply once it is the caption inside the lens */
+.rail-nav .nav-btn.active > .nav-tip {
+    left: auto;
+    top: auto;
+}
+
+/* Lens without the two window bars (removed on request): solid black
+   glass body, keeping the rim, inner glow and lift. */
+.rail-nav .nav-btn.active::before,
+.toolbar .view-toggle .vt-btn.active::before {
+    -webkit-mask: none !important;
+    mask: none !important;
+}
+
+.rail-nav .nav-btn.active::after,
+.toolbar .view-toggle .vt-btn.active::after {
+    background: none !important;
+}
+
+/* Softer lens rim (outer border opacity .62 → .28) */
+.rail-nav .nav-btn.active::after,
+.toolbar .view-toggle .vt-btn.active::after {
+    box-shadow:
+        inset 0 0 0 1.5px rgba(255, 255, 255, .28),
+        inset 0 0 6px rgba(255, 255, 255, .12),
+        0 16px 30px -12px rgba(0, 0, 0, .55),
+        0 4px 10px -4px rgba(0, 0, 0, .4);
+}
+
+/* ─── Background art ──────────────────────────────────────────────────
+   Inline SVG (components/bg-art.php) fixed behind everything, coloured
+   from the accent preset so it follows Settings → Appearance. Blobs give
+   the blur colour, ribbons + contour lines + grid give the liquid-glass
+   warp something crisp to bend. */
+.bg-art {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+}
+
+.bg-art .f-c { fill: var(--cyan) }
+.bg-art .f-v { fill: var(--vio) }
+.bg-art .f-g { fill: var(--grn) }
+.bg-art .s-c { stop-color: var(--cyan) }
+.bg-art .s-v { stop-color: var(--vio) }
+.bg-art .s-g { stop-color: var(--grn) }
+
+.bg-art .bg-blobs    { opacity: .55 }
+.bg-art .bg-ribbons  { opacity: .9 }
+.bg-art .bg-contours { stroke: var(--cyan); stroke-width: 1.4; opacity: .55 }
+.bg-art .bg-grid     { stroke: rgba(255, 255, 255, .05); stroke-width: 1 }
+.bg-art .bg-specks   { opacity: .35 }
+
+[data-theme="light"] .bg-art .bg-blobs    { opacity: .38 }
+[data-theme="light"] .bg-art .bg-ribbons  { opacity: .55 }
+[data-theme="light"] .bg-art .bg-contours { opacity: .35 }
+[data-theme="light"] .bg-art .bg-grid     { stroke: rgba(20, 22, 20, .06) }
+[data-theme="light"] .bg-art .bg-specks   { opacity: .25 }
+
+/* the old canvas glows are now part of the art */
+body { background: var(--bg) }
+
+/* Dark theme: calmer art + a deeper glass tint so card text stays readable */
+.bg-art .bg-blobs   { opacity: .42 }
+.bg-art .bg-ribbons { opacity: .72 }
+
+:root {
+    --liq-tint-top: rgba(255, 255, 255, .08);
+    --liq-tint-mid: rgba(8, 10, 14, .22);
+    --liq-tint-bot: rgba(4, 5, 8, .42);
+}
+
+[data-theme="light"] {
+    --liq-tint-top: rgba(255, 255, 255, .62);
+    --liq-tint-mid: rgba(255, 255, 255, .38);
+    --liq-tint-bot: rgba(255, 255, 255, .30);
+}
+
+/* Dark theme: site URL + path were too dim over the coloured glass.
+   Brighter text plus a soft dark halo that separates it from whatever
+   colour is refracted behind it. */
+[data-theme="dark"] .sc-url {
+    color: rgba(236, 240, 248, .88);
+    font-weight: 500;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .55), 0 0 10px rgba(0, 0, 0, .35);
+}
+
+[data-theme="dark"] .sc-path {
+    color: rgba(220, 226, 236, .62);
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .55), 0 0 8px rgba(0, 0, 0, .35);
+}
+
+[data-theme="dark"] .sc-name {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .45);
+}
+
+/* ─── Path row with copy button ─────────────────────────────────────── */
+.sc-path-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 12px 8px 16px;
+    min-width: 0;
+}
+
+.sc-path-row .sc-path {
+    flex: 0 1 auto;
+    min-width: 0;
+    padding: 0;
+}
+
+.sc-copy {
+    flex-shrink: 0;
+    width: 22px;
+    height: 22px;
+    border-radius: 7px;
+    display: grid;
+    place-items: center;
+    color: var(--txtm);
+    background: transparent;
+    opacity: .75;
+    transition: color .15s, background .15s, opacity .15s;
+}
+
+.sc:hover .sc-copy { opacity: 1 }
+
+.sc-copy:hover,
+.sc-copy:focus-visible {
+    color: var(--txtb);
+    background: rgba(255, 255, 255, .12);
+    outline: none;
+}
+
+[data-theme="light"] .sc-copy:hover,
+[data-theme="light"] .sc-copy:focus-visible { background: rgba(0, 0, 0, .06) }
+
+.sc-copy.is-copied { color: var(--grn); opacity: 1 }
+
+[data-theme="dark"] .sc-copy {
+    color: rgba(220, 226, 236, .7);
+    filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5));
+}
+
+/* list view: path is laid out differently — keep the row compact */
+.sites-list .sc-path-row { padding-bottom: 6px }
+
+/* ─── Meta strip: WP version, database, plugins, theme, last change ──
+   One inset panel of labelled cells: small label on top, value below.
+   Cells wrap on narrow cards; each draws its divider as a 1px shadow on
+   its left/top, and the strip's overflow clips the ones on the outer edge. */
+.sc-meta {
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0 12px 10px;
+    border-radius: 12px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, .045);
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .07) inset;
+}
+
+[data-theme="light"] .sc-meta {
+    background: rgba(255, 255, 255, .45);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, .06) inset;
+}
+
+.sc-mc {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 3px;
+    min-width: 54px;
+    padding: 7px 10px 8px;
+    box-shadow: -1px 0 0 rgba(255, 255, 255, .07), 0 -1px 0 rgba(255, 255, 255, .07);
+}
+
+[data-theme="light"] .sc-mc { box-shadow: -1px 0 0 rgba(0, 0, 0, .06), 0 -1px 0 rgba(0, 0, 0, .06) }
+
+/* the database cell carries a name: it may shrink (name truncates) */
+.sc-mc-db { flex: 3 1 84px; min-width: 70px; max-width: 46% }
+
+.sc-mc-l {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    max-width: 100%;
+    gap: 4px;
+    min-width: 0;
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: var(--txtm);
+}
+
+.sc-mc-l svg { flex-shrink: 0; width: 10px; height: 10px; opacity: .75 }
+
+.sc-mc-lt {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.sc-mc-db .sc-mc-lt {
+    font-family: 'JetBrains Mono', monospace;
+    text-transform: none;
+    letter-spacing: 0;
+    font-size: 9.5px;
+}
+
+.sc-mc-n {
+    margin-left: 2px;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, .08);
+    letter-spacing: 0;
+}
+
+[data-theme="light"] .sc-mc-n { background: rgba(0, 0, 0, .06) }
+
+.sc-mc-v {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    color: var(--txtb);
+    font-variant-numeric: tabular-nums;
+}
+
+.sc-mc-v.is-loading { color: var(--txtm); font-weight: 400 }
+
+.sc-mc-v.is-off { color: var(--amb) }
+
+/* Updated: green dot while the site changed in the last 24 h */
+.sc-mc-act.is-recent .sc-mc-v { color: var(--grn) }
+.sc-mc-act.is-recent .sc-mc-v::before {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin: 0 5px 1px 0;
+    border-radius: 50%;
+    background: var(--grn);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--grn) 25%, transparent);
+    vertical-align: middle;
+}
+.sc-mc-act.is-stale .sc-mc-v { color: var(--txtm); font-weight: 500 }
+
+[data-theme="dark"] .sc-meta { text-shadow: 0 1px 2px rgba(0, 0, 0, .45) }
+
+/* list view: one row, cells sized to their content */
+.sites-list .sc-meta {
+    width: fit-content;
+    max-width: calc(100% - 24px);
+}
+.sites-list .sc-mc { padding: 6px 14px 7px }
+.sites-list .sc-mc-db { flex: 0 1 auto; max-width: none }
+
+/* ─── Liquid-glass tiles (same build as the site cards) ──────────────
+   ::before = refracting body (warp + tint + sheen + grain),
+   ::after  = light-catching rim. The tile itself drops its own
+   backdrop-filter: a filtered tile would be the backdrop root of its
+   ::before, which would then see only the tile, not the art behind.
+   isolation keeps the z-index:-1 body above the tile's (now clear)
+   background without creating a backdrop root. */
+.tiles .tile {
+    position: relative;
+    isolation: isolate;
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: var(--glass-drop) !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.tiles .tile::before,
+.tiles .tile::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.tiles .tile::before {
+    z-index: -1;
+    background:
+        radial-gradient(130% 80% at 12% -10%, var(--glass-sheen), transparent 55%),
+        var(--grain),
+        linear-gradient(165deg, var(--liq-tint-top), var(--liq-tint-mid) 45%, var(--liq-tint-bot));
+    -webkit-backdrop-filter: blur(14px) saturate(170%);
+    backdrop-filter: blur(14px) saturate(170%);
+    backdrop-filter: url(#liquid-glass);
+    box-shadow:
+        inset 0 0 0 1px var(--liq-edge),
+        inset 0 1px 18px var(--liq-glow),
+        inset 0 -16px 32px rgba(0, 0, 0, .14);
+    transition: background .2s;
+}
+
+.tiles .tile::after {
+    padding: 1px;
+    background: linear-gradient(135deg,
+        var(--glass-rim-a) 0%,
+        var(--glass-rim-b) 38%,
+        var(--glass-rim-b) 62%,
+        var(--glass-rim-c) 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: .7;
+    transition: opacity .2s;
+}
+
+button.tile:hover::after { opacity: 1 }
+
+/* active filter tile: accent-tinted glass with an accent rim */
+.tiles .tile.type-tab.active::before {
+    background:
+        radial-gradient(130% 80% at 12% -10%, var(--glass-sheen), transparent 55%),
+        var(--grain),
+        linear-gradient(165deg,
+            color-mix(in oklab, var(--cyan) 34%, transparent),
+            color-mix(in oklab, var(--cyan) 14%, transparent) 55%,
+            var(--liq-tint-bot));
+}
+
+.tiles .tile.type-tab.active::after {
+    background: linear-gradient(135deg,
+        color-mix(in oklab, var(--cyan) 70%, white),
+        color-mix(in oklab, var(--cyan) 25%, transparent) 45%,
+        color-mix(in oklab, var(--cyan) 55%, white));
+    opacity: 1;
+}
+
+/* tile text legibility over the glass in dark mode */
+[data-theme="dark"] .tiles .tile-label,
+[data-theme="dark"] .tiles .tile-unit { color: rgba(226, 231, 240, .78) }
+
+[data-theme="dark"] .tiles .tile-label,
+[data-theme="dark"] .tiles .tile-num,
+[data-theme="dark"] .tiles .tile-unit {
+    text-shadow: 0 1px 2px rgba(0, 0, 0, .5), 0 0 10px rgba(0, 0, 0, .3);
+}
+
+/* Site card title: heavier (600 → 700) */
+.sc-name { font-weight: 700 }
+
+/* Archived cards: fully opaque. opacity < 1 (site-card.css) made them hard to
+   read over the art AND turned each card into a stacking context, so its
+   Browser / IDE / 3-dot menus were painted under the next card. Mark them
+   with a grey status dot instead. */
+.sc-archived { opacity: 1 }
+.sc-archived .sc-dot { background: var(--txtm) !important; box-shadow: none !important }
+
+/* Background art: toned down overall (one knob for the whole layer) */
+.bg-art { opacity: .4 }
+
+/* Site cards: +4px blur (extra step inside #liquid-glass-card, one pass) */
+.sc::before {
+    -webkit-backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: blur(18px) saturate(170%);
+    backdrop-filter: url(#liquid-glass-card);
+}
+
+/* WP / PHP badges: 2px border, text centred in a fixed-height pill */
+.sc-type-badge,
+.sc-php-badge {
+    box-sizing: border-box;
+    height: 20px;
+    padding: 0 8px !important;
+    line-height: 1 !important;
+    justify-content: center;
+    align-items: center;
+    border-width: 2px !important;
+}
+
+/* Shell: 2px blur of the art behind the frame. On a ::before layer, not on
+   .shell itself — backdrop-filter on .shell would make it the containing
+   block of every position:fixed menu inside it (3-dot, Open, IDE, PHP). */
+.shell::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    z-index: -1;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(2px);
+}
+
+/* ─── phpMyAdmin panel: the frame fills the panel ───────────────────── */
+#panel-pma:not(.hidden) {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.pma-wrap {
+    flex: 1;
+    min-height: 0;
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    border: 1px solid var(--glass-bd);
+    background: #fff;
+    box-shadow: var(--glass-drop, 0 18px 40px -24px rgba(0, 0, 0, .75));
+}
+
+.pma-frame {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+}
+
+@media (max-width: 760px) {
+    .pma-wrap { height: calc(100vh - 220px) }
+}
+
+.pma-acts { display: flex; gap: 8px }
+.pma-acts[hidden] { display: none }
+.pma-acts .tb-btn { text-decoration: none }
+
+.pma-allow p { max-width: 62ch; line-height: 1.6 }
+.pma-allow code { font: 500 11.5px 'JetBrains Mono', monospace; overflow-wrap: anywhere }
+.pma-allow-acts { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center }
+.pma-allow-acts .tb-btn { text-decoration: none }
+#pma-disallow.is-armed { color: var(--red); border-color: color-mix(in oklab, var(--red) 45%, transparent) }

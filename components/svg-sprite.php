@@ -25,6 +25,7 @@
   <symbol id="i-grid" viewBox="0 0 20 20" fill="currentColor"><path d="M5 3a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2V5a2 2 0 00-2-2H5zM5 11a2 2 0 00-2 2v2a2 2 0 002 2h2a2 2 0 002-2v-2a2 2 0 00-2-2H5zM11 5a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V5zM11 13a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"/></symbol>
   <symbol id="i-list" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm0 4a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1z" clip-rule="evenodd"/></symbol>
   <symbol id="i-tasks" viewBox="0 0 20 20" fill="currentColor"><path d="M9 2a1 1 0 000 2h2a1 1 0 100-2H9z"/><path fill-rule="evenodd" d="M4 5a2 2 0 012-2 3 3 0 003 3h2a3 3 0 003-3 2 2 0 012 2v11a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm3 4a1 1 0 000 2h.01a1 1 0 100-2H7zm3 0a1 1 0 000 2h3a1 1 0 100-2h-3zm-3 4a1 1 0 100 2h.01a1 1 0 100-2H7zm3 0a1 1 0 100 2h3a1 1 0 100-2h-3z" clip-rule="evenodd"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.1a7 7 0 0111.6 2.6 1 1 0 11-1.9.6A5 5 0 006.3 6H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.1 9.1a1 1 0 011.3.6A5 5 0 0013.7 14H11a1 1 0 110-2h5a1 1 0 011 1v4a1 1 0 11-2 0v-2.1a7 7 0 01-11.6-2.6 1 1 0 01.7-1.2z" clip-rule="evenodd"/></symbol>
   <symbol id="i-sort" viewBox="0 0 20 20" fill="currentColor"><path d="M3 3a1 1 0 000 2h11a1 1 0 100-2H3zM3 7a1 1 0 000 2h7a1 1 0 100-2H3zM3 11a1 1 0 100 2h4a1 1 0 100-2H3zM15 7a1 1 0 10-2 0v5.586l-1.293-1.293a1 1 0 00-1.414 1.414l3 3a1 1 0 001.414 0l3-3a1 1 0 00-1.414-1.414L15 12.586V7z"/></symbol>
   <symbol id="i-folder" viewBox="0 0 20 20" fill="currentColor"><path d="M2 6a2 2 0 012-2h5l2 2h5a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/></symbol>
   <symbol id="i-archive" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 3a2 2 0 00-2 2v1a2 2 0 002 2h12a2 2 0 002-2V5a2 2 0 00-2-2H4zm0 6v6a2 2 0 002 2h8a2 2 0 002-2V9H4zm5 2a1 1 0 000 2h2a1 1 0 100-2H9z" clip-rule="evenodd"/></symbol>
@@ -35,6 +36,35 @@
   <symbol id="i-info" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/></symbol>
   <symbol id="i-snapshot" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M3 17a1 1 0 011-1h12a1 1 0 110 2H4a1 1 0 01-1-1zm3.293-7.707a1 1 0 011.414 0L9 10.586V3a1 1 0 112 0v7.586l1.293-1.293a1 1 0 111.414 1.414l-3 3a1 1 0 01-1.414 0l-3-3a1 1 0 010-1.414z" clip-rule="evenodd"/></symbol>
   <symbol id="i-copy" viewBox="0 0 20 20" fill="currentColor"><path d="M7 9a2 2 0 012-2h6a2 2 0 012 2v6a2 2 0 01-2 2H9a2 2 0 01-2-2V9z"/><path d="M5 3a2 2 0 00-2 2v6a2 2 0 002 2V5h8a2 2 0 00-2-2H5z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3v10M6 9l4 4 4-4M4 16h12"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13V3M6 7l4-4 4 4M4 16h12"/></symbol>
   <symbol id="i-note" viewBox="0 0 20 20" fill="currentColor"><path d="M17.414 2.586a2 2 0 00-2.828 0L7 10.172V13h2.828l7.586-7.586a2 2 0 000-2.828z"/><path fill-rule="evenodd" d="M2 6a2 2 0 012-2h4a1 1 0 010 2H4v10h10v-4a1 1 0 112 0v4a2 2 0 01-2 2H4a2 2 0 01-2-2V6z" clip-rule="evenodd"/></symbol>
+  <symbol id="i-wp" viewBox="0 0 20 20" fill="currentColor"><path d="M10 2a8 8 0 100 16 8 8 0 000-16zM3.6 10c0-.93.2-1.81.56-2.6l3.05 8.36A6.4 6.4 0 013.6 10zm6.4 6.4c-.63 0-1.24-.09-1.81-.26l1.92-5.58 1.97 5.39.04.09c-.66.23-1.38.36-2.12.36zm.88-9.4c.39-.02.73-.06.73-.06.34-.04.3-.55-.05-.53 0 0-1.04.08-1.71.08-.63 0-1.69-.08-1.69-.08-.35-.02-.39.51-.04.53 0 0 .33.04.67.06l1 2.73-1.4 4.2L6.06 7c.39-.02.74-.06.74-.06.34-.04.3-.55-.05-.53 0 0-1.04.08-1.71.08h-.41A6.39 6.39 0 0110 3.6c1.66 0 3.17.63 4.31 1.67h-.08c-.63 0-1.07.55-1.07 1.13 0 .53.3.97.63 1.5.24.43.53.97.53 1.76 0 .55-.21 1.18-.49 2.07l-.64 2.14-2.33-6.87zm2.34 8.55l1.96-5.66c.37-.92.49-1.65.49-2.31 0-.24-.02-.46-.04-.67A6.4 6.4 0 0113.22 15.55z"/></symbol>
+  <symbol id="i-plug" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2v4M13 2v4M5 6h10v3a5 5 0 01-10 0V6zM10 14v4"/></symbol>
+  <symbol id="i-palette" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5a7.5 7.5 0 000 15c1 0 1.5-.6 1.5-1.4 0-.9-.7-1.3-.7-2.1 0-.8.6-1.5 1.5-1.5H14a3.5 3.5 0 003.5-3.5c0-3.6-3.4-6.5-7.5-6.5z"/><circle cx="6.5" cy="9" r=".6" fill="currentColor"/><circle cx="9" cy="6" r=".6" fill="currentColor"/><circle cx="12.8" cy="6.8" r=".6" fill="currentColor"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></symbol>
+  <symbol id="i-arrow-ur" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14L14 6M7 6h7v7"/></symbol>
   <symbol id="i-table" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M5 4a3 3 0 00-3 3v6a3 3 0 003 3h10a3 3 0 003-3V7a3 3 0 00-3-3H5zm-1 9v-1h5v2H5a1 1 0 01-1-1zm7 1h4a1 1 0 001-1v-1h-5v2zm0-4h5V8h-5v2zM9 8H4v2h5V8z" clip-rule="evenodd"/></symbol>
+  <!-- Liquid-glass refraction: low-frequency noise drives a displacement
+       map, so whatever sits behind a card is warped like thick glass.
+       Used by .sc::before { backdrop-filter: url(#liquid-glass) … } -->
+  <filter id="liquid-glass" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.011" numOctaves="2" seed="11" result="noise"/>
+    <feGaussianBlur in="noise" stdDeviation="2.5" result="flow"/>
+    <feDisplacementMap in="SourceGraphic" in2="flow" scale="85" xChannelSelector="R" yChannelSelector="G" result="bent"/>
+    <!-- softening + saturation inside the same filter: one backdrop pass
+         per card instead of three (url() blur() saturate() chained ran at
+         ~34 fps while scrolling 38 cards; this keeps it smooth) -->
+    <feGaussianBlur in="bent" stdDeviation="2" result="soft"/>
+    <feColorMatrix in="soft" type="saturate" values="1.7"/>
+  </filter>
+  <!-- Site cards: same glass + an extra 4px blur, still a single pass -->
+  <filter id="liquid-glass-card" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.011" numOctaves="2" seed="11" result="noise"/>
+    <feGaussianBlur in="noise" stdDeviation="2.5" result="flow"/>
+    <feDisplacementMap in="SourceGraphic" in2="flow" scale="85" xChannelSelector="R" yChannelSelector="G" result="bent"/>
+    <feGaussianBlur in="bent" stdDeviation="2" result="soft"/>
+    <feGaussianBlur in="soft" stdDeviation="4" result="softer"/>
+    <feColorMatrix in="softer" type="saturate" values="1.7"/>
+  </filter>
 </svg>

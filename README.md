@@ -39,6 +39,13 @@ Runs on **macOS** (Laravel Valet or Herd) and **Windows** (Laravel Herd).
 
 ## Installation
 
+**Easiest:** put this folder inside your sites folder (e.g. `~/Sites/site-manager`) and run the setup wizard:
+
+- macOS: `bash setup.sh`
+- Windows: `powershell -ExecutionPolicy Bypass -File setup.ps1`
+
+The script makes sure PHP exists, then opens a 4-step wizard (system → applications → install → start) that installs whatever is missing — Valet/Herd, MySQL/MariaDB, WP-CLI, phpMyAdmin — and opens the dashboard. Already have Valet or Herd? Just visit the site; the wizard opens on the first visit. Re-run it any time from **Settings → Setup Wizard**.
+
 See **[install.md](install.md)** for full step-by-step instructions for both platforms.
 
 **Quick start (macOS):**
@@ -66,6 +73,8 @@ Visit **http://site-manager.test**
 ### Site Cards
 
 Every site in your parked directory appears as a card showing its name, URL, type badge, SSL status, and debug indicator.
+
+Under the path, a meta row shows the WordPress version, database name and size, plugin/theme folder counts, the active theme, and when the site last changed (newest edit to its plugins, themes, uploads or wp-config, or to a post in the database). Database size, theme and last change load once the card scrolls into view and are cached for 5 minutes in `Storage/cache/card-meta/`.
 
 | Button | Action |
 |--------|--------|
@@ -110,6 +119,17 @@ A per-site task board with title, description, priority, due date, status (Todo 
 ### Archive
 
 Archive sites you're not actively working on. Archived sites are hidden from the main dashboard and can be restored at any time.
+
+### Export / Import
+
+Move or duplicate a site as one file. **Export / Import** in the Sites toolbar (or **Export** in a card's ⋯ menu):
+
+- **Export** — pick one or more sites. Each becomes `Storage/exports/<site>-<date>.vsm.tar.gz` holding the site folder (wp-config.php included), the full database, its HTTPS and isolated-PHP setting, and its notes, tasks and DB snapshots. `node_modules`, `.git` and page caches are left out by default. Download it or open the folder from the same window.
+- **Import** — choose an export (from disk or the saved list), then either *add it as a new site* (any name and folder) or *replace an existing site*. The importer creates the database, imports it, rewrites the address (plain and JSON-escaped `http:\/\/` forms) and the folder path when they change, links the site, and restores HTTPS, PHP, notes, tasks and snapshots. The database user and password come from **Settings → DB Config**, so an export from another machine works here.
+- Replacing first saves the current database as a snapshot (`before-import-…`). If any step fails, every step is undone: a new site is removed, a replaced site gets its original folder and database back.
+- Both run in the background with a live log; closing the window does not stop them.
+- Not supported yet: WordPress multisite. Folders that are symlinks (e.g. a plugin linked to a repo) are saved as links, not their contents — the export log lists them.
+- An export contains the database (users, orders, password hashes) and wp-config.php — keep it private.
 
 ---
 

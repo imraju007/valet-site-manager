@@ -440,6 +440,9 @@ body.hide-log-sz .log-sz { display: none }
     box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
     z-index: 9001;
     display: none;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .sc-menu.open {
@@ -521,6 +524,9 @@ body.hide-log-sz .log-sz { display: none }
     padding: 4px;
     min-width: 120px;
     display: none;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .php-picker.open { display: block }

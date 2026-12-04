@@ -17,6 +17,14 @@ const actLog = (() => {
     d.className = 'act-log-dot' + (cls ? ' ' + cls : '');
   }
 
+  // Latest action, shown in the bar while the log is collapsed.
+  function _setLast(title, time, state) {
+    const el = $('#act-log-last'); if (!el) return;
+    if (!title) { el.innerHTML = ''; return; }
+    const what = state === 'running' ? 'Running · ' : state === 'err' ? 'Failed · ' : '';
+    el.innerHTML = `<span class="act-log-last-t">${esc(what + title)}</span><span class="act-log-last-time">${esc(time || '')}</span>`;
+  }
+
   // ── localStorage helpers ─────────────────────────────────
   function _readStorage() {
     try {
@@ -41,7 +49,7 @@ const actLog = (() => {
     const b = body();
     if (!b) return;
     const group = document.createElement('div');
-    group.className = 'al-group';
+    group.className = 'al-group ' + (entry.ok ? 'ok' : 'err');
     group.innerHTML =
       `<div class="al-group-hdr">` +
         `<span class="al-group-title">${esc(entry.title)}</span>` +
@@ -75,6 +83,7 @@ const actLog = (() => {
       _renderGroup(entries[i], g => b?.insertBefore(g, b.firstChild));
     }
     _setDot(entries[0]?.ok ? 'ok' : 'err');
+    _setLast(entries[0]?.title, entries[0]?.time, entries[0]?.ok ? 'ok' : 'err');
   }
 
   // ── Public controls ──────────────────────────────────────
@@ -89,6 +98,7 @@ const actLog = (() => {
     const b = body();
     if (b) b.innerHTML = '';
     _setDot('');
+    _setLast('');
     _clearStorage();
   }
 
@@ -100,9 +110,10 @@ const actLog = (() => {
     _setDot('running');
 
     const group = document.createElement('div');
-    group.className = 'al-group';
+    group.className = 'al-group running';
 
     const time = _now();
+    _setLast(title, time, 'running');
     const hdr = document.createElement('div');
     hdr.className = 'al-group-hdr';
     hdr.innerHTML = `<span class="al-group-title">${esc(title)}</span><span class="al-time">${time}</span>`;
@@ -130,6 +141,9 @@ const actLog = (() => {
       pendEl.remove();
       _running = Math.max(0, _running - 1);
       if (_running === 0) _setDot(ok ? 'ok' : 'err');
+      group.classList.remove('running');
+      group.classList.add(ok ? 'ok' : 'err');
+      _setLast(title, time, ok ? 'ok' : 'err');
 
       if (msg !== false) toast(msg ?? title, ok ? 'ok' : 'err');
 

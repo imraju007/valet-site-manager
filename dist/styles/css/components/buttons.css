@@ -195,6 +195,9 @@ body[data-btn-style="icon-only"] .sc-actions .btn:hover .btn-lbl::after {
     box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
     z-index: 9000;
     display: none;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .open-menu.open {
@@ -257,7 +260,10 @@ body[data-btn-style="icon-only"] .sc-actions .btn:hover .btn-lbl::after {
     padding: 5px;
     box-shadow: 0 20px 50px rgba(0, 0, 0, .6);
     z-index: 9000;
-    display: none
+    display: none;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .ide-menu.open {

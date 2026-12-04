@@ -169,7 +169,7 @@
                 <textarea id="gs-plugins" class="finput" rows="4"
                   style="font-family:'JetBrains Mono',monospace;font-size:11px;resize:vertical"
                   placeholder="One slug or /path/to/plugin.zip per line"></textarea>
-                <button type="button" class="btn" id="gs-plugins-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add path…</button>
+                <button type="button" class="btn" id="gs-plugins-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add .zip…</button>
               </div>
 
               <div class="fgrp">
@@ -177,7 +177,7 @@
                 <textarea id="gs-themes" class="finput" rows="3"
                   style="font-family:'JetBrains Mono',monospace;font-size:11px;resize:vertical"
                   placeholder="One slug or /path/to/theme.zip per line"></textarea>
-                <button type="button" class="btn" id="gs-themes-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add path…</button>
+                <button type="button" class="btn" id="gs-themes-browse" style="font-size:11px;padding:3px 8px;margin-top:4px">📁 Add .zip…</button>
               </div>
             </div>
 
@@ -263,6 +263,22 @@
             <button class="btn btn-c" id="gs-db-save">Save DB Config</button>
           </div>
 
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Setup wizard ───────────────────────────────────────────────────── -->
+    <section class="settings-section">
+      <button class="settings-acc-hdr">
+        Setup Wizard
+        <svg width="14" height="14"><use href="#i-chevd"/></svg>
+      </button>
+      <div class="settings-acc-body">
+        <div class="settings-acc-inner">
+          <p class="settings-note">Check what is installed (Valet / Herd, database, WP-CLI, phpMyAdmin) and install anything missing. Installed pieces are left alone.</p>
+          <div class="settings-save-row">
+            <a class="btn btn-c" href="?setup">Open setup wizard</a>
+          </div>
         </div>
       </div>
     </section>

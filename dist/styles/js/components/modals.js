@@ -147,8 +147,9 @@ csName.addEventListener('keydown', e => { if (e.key==='Enter') csCreate.click();
 
 // Browse buttons for create-site modal
 document.getElementById('cs-dir-browse')?.addEventListener('click', () => browsePick('folder', document.getElementById('cs-dir')));
-document.getElementById('cs-plugins-browse')?.addEventListener('click', () => { browsePickAppend('file', document.getElementById('cs-plugins')); _checkClear('cs-plugins'); });
-document.getElementById('cs-themes-browse')?.addEventListener('click', () => { browsePickAppend('file', document.getElementById('cs-themes')); _checkClear('cs-themes'); });
+// _checkClear runs off the 'input' event browsePickAppend fires once the picker resolves
+document.getElementById('cs-plugins-browse')?.addEventListener('click', () => browsePickAppend('file', document.getElementById('cs-plugins'), 'zip'));
+document.getElementById('cs-themes-browse')?.addEventListener('click', () => browsePickAppend('file', document.getElementById('cs-themes'), 'zip'));
 
 // Clear buttons (delegated)
 document.getElementById('modal-create-site')?.addEventListener('click', e => {

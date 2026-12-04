@@ -1,13 +1,31 @@
-/* ─── App Body ─────────────────────────────────────────────────────────── */
-.app {
-    margin-top: var(--hh);
-    min-height: calc(100vh - var(--hh));
+/* ─── Shell ────────────────────────────────────────────────────────────
+   One raised, rounded frame on a neutral canvas: the icon rail on the
+   left, the page title on top, the active panel below.                  */
+.shell {
     position: relative;
     z-index: 1;
+    margin: var(--gut);
+    min-height: calc(100vh - var(--gut) * 2);
+    display: grid;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    grid-template-areas:
+        "rail hdr"
+        "rail app";
+    border-radius: var(--r-xl);
+    box-shadow: var(--shadow-lg), 0 0 0 1px var(--bd);
+    /* room for the collapsed activity-log bar */
+    margin-bottom: calc(var(--gut) + 40px);
+}
+
+.app {
+    grid-area: app;
+    position: relative;
+    min-width: 0;
 }
 
 .panel {
-    padding: 24px;
+    padding: 18px 32px 40px 8px;
     transition: padding-right .25s ease
 }
 
@@ -15,6 +33,9 @@
     display: none
 }
 
-body.tp-open .panel:not(.hidden) {
-    padding-right: calc(var(--tp) + 24px)
+/* Terminal open: the shell narrows so the floating terminal sits beside
+   it, inside the same gutters (phones: the terminal covers the page). */
+@media (min-width: 761px) {
+    .shell { transition: margin-right .3s cubic-bezier(.4, 0, .2, 1) }
+    body.tp-open .shell { margin-right: calc(var(--tp) + var(--gut) * 2) }
 }

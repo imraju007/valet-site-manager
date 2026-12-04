@@ -36,18 +36,42 @@ class SiteScanner
         return $results;
     }
 
+    /**
+     * Resolve a site name to its real directory, or false.
+     *
+     * Only real sites qualify (a detectable type: wp-config.php, index.php or
+     * index.html) and never this app's own directory, so no action — delete,
+     * clean, run command — can be pointed at the manager itself or at an
+     * arbitrary folder that happens to sit in the parked root.
+     */
     public static function sitePath(string $name, string $root): string|false
     {
         $clean = preg_replace('/[^a-z0-9_-]/i', '', $name);
-        if ($clean === '' || $root === false) return false;
+        if ($clean === '' || $clean !== $name) return false;
 
-        $path = $root . DIRECTORY_SEPARATOR . $clean;
-        if (is_dir($path)) return realpath($path) ?: false;
-
-        foreach (self::valetSites() as $vName => $vPath) {
-            if ($vName === $clean) return $vPath;
+        $resolved = false;
+        $path     = $root !== '' ? $root . DIRECTORY_SEPARATOR . $clean : '';
+        if ($path !== '' && is_dir($path)) {
+            $resolved = realpath($path) ?: false;
+        } else {
+            foreach (self::valetSites() as $vName => $vPath) {
+                if ($vName === $clean) { $resolved = $vPath; break; }
+            }
         }
-        return false;
+
+        if ($resolved === false) return false;
+        if ($resolved === realpath(APP_DIR)) return false;
+        if (self::detectType($resolved) === null) return false;
+
+        return $resolved;
+    }
+
+    /** Full scanner entry (url, ssl, …) for one site, or null. */
+    public static function entry(string $name, string $root): ?array
+    {
+        $path = self::sitePath($name, $root);
+        if ($path === false) return null;
+        return self::buildEntry($name, $path, self::detectType($path) ?? 'static', false);
     }
 
     public static function detectType(string $path): ?string
@@ -68,12 +92,14 @@ class SiteScanner
             });
             foreach ($dirs as $dir) {
                 $path = $root . DIRECTORY_SEPARATOR . $dir;
+                if (self::isTool($path)) continue;
                 $type = self::detectType($path);
                 if (!$type) continue;
                 $entries[$dir] = self::buildEntry($dir, $path, $type, false);
             }
 
             foreach (self::valetSites() as $vName => $vPath) {
+                if (self::isTool($vPath)) continue;
                 if (isset($entries[$vName])) {
                     $entries[$vName]['linked'] = true;
                 } else {
@@ -87,6 +113,13 @@ class SiteScanner
         return array_values($entries);
     }
 
+    /** phpMyAdmin has its own panel — it is not listed as a site. */
+    private static function isTool(string $path): bool
+    {
+        $real = realpath($path);
+        return $real !== false && vsm_is_phpmyadmin($real);
+    }
+
     private static function buildEntry(string $name, string $path, string $type, bool $linked): array
     {
         $certsDir = self::$platform->certsDir();
@@ -97,7 +130,7 @@ class SiteScanner
         return [
             'name'     => $name,
             'url'      => ($ssl ? 'https://' : 'http://') . $name . '.test',
-            'admin'    => APP_URL . '/login.php?site=' . rawurlencode($name),
+            'admin'    => APP_URL . '/auto-login.php?site=' . rawurlencode($name),
             'path'     => $path,
             'type'     => $type,
             'phpstorm' => 'phpstorm://open?file=' . rawurlencode($path),
@@ -126,50 +159,187 @@ class WpExecutor
      */
     public static function exec(string $cmd, string $cwd, string $sudoPass = ''): array
     {
+        $tmpDir = $sudoPass !== '' ? self::sudoWrapperDir() : null;
+        $env    = self::env($tmpDir, $sudoPass);
+
+        try {
+            return ProcRunner::run($cmd, $cwd, $env);
+        } finally {
+            if ($tmpDir) { @unlink($tmpDir . '/sudo'); @rmdir($tmpDir); }
+        }
+    }
+
+    /**
+     * Environment for every macOS command: Homebrew + Composer bins on PATH,
+     * WP-CLI on the running PHP. $sudoDir (from sudoWrapperDir()) goes first
+     * on PATH so its `sudo` shim answers password prompts from $sudoPass.
+     */
+    public static function env(?string $sudoDir = null, string $sudoPass = ''): array
+    {
         $phpBin = PHP_BINARY;
         $home   = SYS_HOME;
-
-        $tmpDir = null;
-        if ($sudoPass !== '') {
-            $tmpDir = sys_get_temp_dir() . '/vsm_' . bin2hex(random_bytes(4));
-            @mkdir($tmpDir, 0700, true);
-            file_put_contents(
-                $tmpDir . '/sudo',
-                "#!/bin/bash\nprintf '%s\\n' \"\$_VSM_SUDO_PASS\" | /usr/bin/sudo -S \"\$@\" 2>/dev/null\n"
-            );
-            chmod($tmpDir . '/sudo', 0700);
-        }
-
-        $pathPrefix = $tmpDir ? ($tmpDir . ':') : '';
         $env = array_merge(getenv() ?: [], [
             'WP_CLI_PHP'      => $phpBin,
             'WP_CLI_PHP_ARGS' => '-d error_reporting=24575',
-            'PATH'            => $pathPrefix . dirname($phpBin)
+            'PATH'            => ($sudoDir ? $sudoDir . ':' : '') . dirname($phpBin)
                                . ':' . $home . '/.composer/vendor/bin'
                                . ':/usr/local/bin:/opt/homebrew/bin:/opt/homebrew/sbin'
                                . ':/usr/bin:/bin:/usr/sbin:/sbin',
             'HOME'            => $home,
         ]);
         if ($sudoPass !== '') $env['_VSM_SUDO_PASS'] = $sudoPass;
+        return $env;
+    }
 
-        $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $proc = proc_open($cmd, $desc, $pipes, $cwd, $env);
-        if (!is_resource($proc)) {
-            if ($tmpDir) { @unlink($tmpDir . '/sudo'); @rmdir($tmpDir); }
-            return ['[error: proc_open failed]', 1];
+    /** Temp dir holding a `sudo` shim that feeds $_VSM_SUDO_PASS to sudo -S. */
+    public static function sudoWrapperDir(): string
+    {
+        $tmpDir = sys_get_temp_dir() . '/vsm_' . bin2hex(random_bytes(4));
+        @mkdir($tmpDir, 0700, true);
+        file_put_contents(
+            $tmpDir . '/sudo',
+            "#!/bin/bash\nprintf '%s\\n' \"\$_VSM_SUDO_PASS\" | /usr/bin/sudo -S \"\$@\" 2>/dev/null\n"
+        );
+        chmod($tmpDir . '/sudo', 0700);
+        return $tmpDir;
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ProcRunner — shared process runner for both platforms
+// ─────────────────────────────────────────────────────────────────────────────
+
+class ProcRunner
+{
+    /**
+     * Run a command and return [combinedOutput, exitCode].
+     *
+     * stderr goes to a temp file rather than a second pipe: reading two pipes
+     * one after the other deadlocks as soon as the child fills the unread
+     * pipe's buffer (~64 KB of warnings from a plugin install or db import),
+     * and stream_select() does not work on pipes on Windows.
+     */
+    public static function run(string $cmd, string $cwd, array $env): array
+    {
+        $errFile = tempnam(sys_get_temp_dir(), 'vsm_err_');
+        if ($errFile === false) return ['[error: cannot create temp file]', 1];
+
+        try {
+            $desc = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', $errFile, 'w']];
+            $proc = @proc_open($cmd, $desc, $pipes, is_dir($cwd) ? $cwd : null, $env);
+            if (!is_resource($proc)) return ['[error: proc_open failed]', 1];
+
+            fclose($pipes[0]);
+            $out = stream_get_contents($pipes[1]);
+            fclose($pipes[1]);
+            $code = proc_close($proc);
+            $err  = (string)@file_get_contents($errFile);
+        } finally {
+            @unlink($errFile);
         }
-        fclose($pipes[0]);
-        $out  = stream_get_contents($pipes[1]);
-        $err  = stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $code = proc_close($proc);
 
-        if ($tmpDir) { @unlink($tmpDir . '/sudo'); @rmdir($tmpDir); }
-
-        $combined = rtrim($out . ($err && $err !== $out ? "\n" . $err : ''));
+        $combined = rtrim((string)$out . ($err !== '' && $err !== $out ? "\n" . $err : ''));
         $combined = preg_replace('/^(Deprecated|Notice|Warning|PHP Deprecated|PHP Notice|PHP Warning):[ \t].+\r?\n?/m', '', $combined);
         $combined = preg_replace('/^[ \t]*in phar:\/\/.+on line[ \t]+\d+\r?\n?/m', '', $combined);
-        return [trim($combined), $code];
+        return [trim((string)$combined), $code];
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Fs — filesystem helpers that never follow symlinks out of a site
+// ─────────────────────────────────────────────────────────────────────────────
+
+class Fs
+{
+    /** Is this a link (symlink, or a Windows junction)? */
+    public static function isLink(string $p): bool
+    {
+        if (is_link($p)) return true;
+        // Junctions are not reported by is_link() on older PHP builds.
+        if (IS_WINDOWS && is_dir($p)) {
+            $real = realpath($p);
+            return $real !== false && strcasecmp(rtrim($real, '\\/'), rtrim($p, '\\/')) !== 0;
+        }
+        return false;
+    }
+
+    /**
+     * Recursively delete $path. A symlink is removed as a link — its target
+     * (e.g. a plugin repo linked into wp-content/plugins) is never touched.
+     * Returns false if anything could not be removed.
+     */
+    public static function remove(string $path): bool
+    {
+        if (self::isLink($path)) {
+            // A directory symlink/junction needs rmdir on Windows, unlink elsewhere.
+            return @unlink($path) || @rmdir($path);
+        }
+        if (!is_dir($path)) {
+            return !file_exists($path) || @unlink($path);
+        }
+        $ok = true;
+        foreach (scandir($path) ?: [] as $item) {
+            if ($item === '.' || $item === '..') continue;
+            $ok = self::remove($path . DIRECTORY_SEPARATOR . $item) && $ok;
+        }
+        return @rmdir($path) && $ok;
+    }
+
+    /**
+     * Recursively copy $src to $dst. Symlinks are recreated as symlinks
+     * (pointing at the same target), never followed — so no loops and no
+     * copying of a linked repo's contents.
+     */
+    public static function copy(string $src, string $dst): bool
+    {
+        if (!is_dir($dst) && !@mkdir($dst, 0755, true)) return false;
+        $ok = true;
+        foreach (scandir($src) ?: [] as $item) {
+            if ($item === '.' || $item === '..') continue;
+            $s = $src . DIRECTORY_SEPARATOR . $item;
+            $d = $dst . DIRECTORY_SEPARATOR . $item;
+            if (self::isLink($s)) {
+                $target = is_link($s) ? readlink($s) : realpath($s);
+                $ok = ($target !== false && @symlink($target, $d)) && $ok;
+            } elseif (is_dir($s)) {
+                $ok = self::copy($s, $d) && $ok;
+            } else {
+                $ok = @copy($s, $d) && $ok;
+            }
+        }
+        return $ok;
+    }
+
+    /** Last $n lines of a file without loading it all, plus its total line count. */
+    public static function tail(string $file, int $n): array
+    {
+        $fh = @fopen($file, 'rb');
+        if (!$fh) return ['', 0];
+
+        // Count lines by streaming — constant memory on a 1 GB log.
+        $total = 0;
+        $last  = '';
+        while (!feof($fh)) {
+            $chunk = fread($fh, 1048576);
+            if ($chunk === '' || $chunk === false) break;
+            $total += substr_count($chunk, "\n");
+            $last   = substr($chunk, -1);
+        }
+        if ($last !== '' && $last !== "\n") $total++;
+
+        // Read backwards until we have $n line breaks.
+        $size = ftell($fh);
+        $buf  = '';
+        $pos  = $size;
+        while ($pos > 0 && substr_count($buf, "\n") <= $n) {
+            $len  = min(65536, $pos);
+            $pos -= $len;
+            fseek($fh, $pos);
+            $buf = fread($fh, $len) . $buf;
+        }
+        fclose($fh);
+
+        $lines = explode("\n", rtrim($buf, "\n"));
+        return [implode("\n", array_slice($lines, -$n)), $total];
     }
 }
