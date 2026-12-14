@@ -92,6 +92,8 @@
               <div class="btn-vis-col-hdr">All Sites</div>
               <label class="btn-vis-row"><span>Open</span><span class="tgl-sw"><input type="checkbox" data-btn-key="open"><span class="tgl-track"></span></span></label>
               <label class="btn-vis-row"><span>IDE</span><span class="tgl-sw"><input type="checkbox" data-btn-key="ide"><span class="tgl-track"></span></span></label>
+              <label class="btn-vis-row"><span>Files</span><span class="tgl-sw"><input type="checkbox" data-btn-key="files"><span class="tgl-track"></span></span></label>
+              <label class="btn-vis-row"><span>Live URL</span><span class="tgl-sw"><input type="checkbox" data-btn-key="live"><span class="tgl-track"></span></span></label>
               <label class="btn-vis-row"><span>Finder</span><span class="tgl-sw"><input type="checkbox" data-btn-key="finder"><span class="tgl-track"></span></span></label>
               <label class="btn-vis-row"><span>Tasks</span><span class="tgl-sw"><input type="checkbox" data-btn-key="tasks"><span class="tgl-track"></span></span></label>
               <label class="btn-vis-row"><span>Delete</span><span class="tgl-sw"><input type="checkbox" data-btn-key="delete"><span class="tgl-track"></span></span></label>

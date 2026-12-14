@@ -65,6 +65,7 @@ Keep the terminal window open until the wizard opens your dashboard, then press 
 | Database | MySQL | MariaDB |
 | WordPress CLI | WP-CLI | WP-CLI |
 | Database GUI | phpMyAdmin (`phpmyadmin.test`) | phpMyAdmin (`phpmyadmin.test`) |
+| Live URLs | Cloudflare Tunnel (`cloudflared`) | Cloudflare Tunnel (`cloudflared`) |
 | Added automatically | Homebrew, PHP, Composer | — (bundled with Herd) |
 
 Ticking phpMyAdmin also ticks the database it needs; unticking the database unticks phpMyAdmin.
@@ -87,7 +88,7 @@ Done — you can stop the terminal script with **Ctrl+C**.
 
 ### Running the wizard again
 
-Open **Settings → Setup Wizard → Open setup wizard**, or visit **http://site-manager.test/?setup**. Use it to add phpMyAdmin later, or to check what is installed. It never removes anything, and your sites, databases, tasks and settings are not touched.
+Open **Settings → Setup Wizard → Open setup wizard**, or visit **http://site-manager.test/?setup**. Use it to add phpMyAdmin or Cloudflare Tunnel (for **Live** URLs) later, or to check what is installed. It never removes anything, and your sites, databases, tasks and settings are not touched.
 
 Don't want the wizard? Click **Skip setup — I'll configure it myself** at the bottom-left (click twice to confirm) and follow the manual steps below.
 

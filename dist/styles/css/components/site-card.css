@@ -324,6 +324,9 @@
 body.hide-btn-open     .open-wrap                  { display: none }
 body.hide-btn-ide      .ide-wrap                   { display: none }
 body.hide-btn-finder   .js-finder                  { display: none }
+body.hide-btn-files    .sc-actions > .js-files     { display: none }
+/* a site that is live keeps its button, so it can't be forgotten */
+body.hide-btn-live     .js-live:not(.is-live)      { display: none }
 body.hide-btn-tasks    .js-site-tasks              { display: none }
 body.hide-btn-delete   .js-site-delete             { display: none }
 body.hide-btn-admin    .sc-actions a.btn-g         { display: none }

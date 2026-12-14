@@ -44,6 +44,51 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $str = static fn(string $k, string $default = ''): string =>
     is_scalar($body[$k] ?? null) ? trim((string)$body[$k]) : $default;
 
+// ── File explorer (fm_*) ──────────────────────────────────────────────────
+// Reads are GET; anything that changes a file is POST (so it needs the CSRF
+// token above). Paths are relative to the site folder — see FileManager.
+if (str_starts_with($action, 'fm_')) {
+    $isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
+    $site   = $isPost ? $str('site') : (string)($_GET['site'] ?? '');
+    $sitePath = SiteScanner::sitePath($site, $root);
+    if (!$sitePath) fail('Invalid site', 404);
+
+    $fm  = new FileManager($sitePath, $site);
+    $get = static fn(string $k): string => is_scalar($_GET[$k] ?? null) ? (string)$_GET[$k] : '';
+    $raw = static fn(string $k): string => is_scalar($body[$k] ?? null) ? (string)$body[$k] : '';
+
+    $reads = ['fm_info', 'fm_list', 'fm_read', 'fm_raw', 'fm_download', 'fm_find'];
+    if (!$isPost && !in_array($action, $reads, true)) fail('POST required', 405);
+
+    try {
+        switch ($action) {
+            case 'fm_info':     ok(['root' => $sitePath, 'upload_max' => FileManager::uploadLimit(), 'max_edit' => FileManager::MAX_EDIT]);
+            case 'fm_list':     ok($fm->listDir($get('path')));
+            case 'fm_read':     ok($fm->read($get('path')));
+            case 'fm_find':     ok($fm->find($get('q')));
+            case 'fm_raw':      $fm->sendRaw($get('path'));
+            case 'fm_download': $fm->sendDownload($get('path'));
+
+            case 'fm_save':     ok($fm->save($raw('path'), $raw('content'), $raw('hash'), !empty($body['force']), $platform));
+            case 'fm_create':   ok($fm->create($raw('dir'), $raw('name'), ($body['type'] ?? '') === 'folder'));
+            case 'fm_move':     ok($fm->move($raw('from'), $raw('to')));
+            case 'fm_copy':     ok($fm->copy($raw('from'), $raw('dir')));
+            case 'fm_delete':   ok($fm->delete($raw('path')));
+            case 'fm_restore':  ok($fm->restore($raw('id')));
+            case 'fm_chmod':    ok($fm->chmod($raw('path'), $raw('mode')));
+            case 'fm_exists':   ok(['existing' => $fm->existingOf($raw('dir'), (array)($body['paths'] ?? []))]);
+            case 'fm_upload':
+                if (!isset($_FILES['file']) || !is_array($_FILES['file'])) {
+                    fail('No file received — it may be larger than PHP allows (' . ini_get('post_max_size') . ')');
+                }
+                ok($fm->upload($raw('dir'), $raw('relpath'), $_FILES['file'], !empty($body['overwrite'])));
+        }
+    } catch (FmError $e) {
+        fail($e->getMessage());
+    }
+    fail('Unknown action');
+}
+
 switch ($action) {
 
     // ── Sudo pre-flight check ─────────────────────────────────────────────
@@ -577,6 +622,39 @@ switch ($action) {
         }
         [$out, $code] = $platform->exec($cmd, $path);
         if ($code !== 0) fail(trim($out) ?: 'Failed to set flag');
+        ok();
+    }
+
+    // ── Live URL (Cloudflare quick tunnel) ────────────────────────────────
+    case 'tunnel_list': {
+        ok(['tunnels' => Tunnel::all(), 'installed' => Tunnel::bin() !== '', 'install' => Tunnel::installHint()]);
+    }
+
+    case 'tunnel_status': {
+        $site = (string)($_GET['site'] ?? '');
+        $path = SiteScanner::sitePath($site, $root);
+        if (!$path) fail('Invalid site', 404);
+        ok(Tunnel::status($site, $path) + ['installed' => Tunnel::bin() !== '', 'install' => Tunnel::installHint()]);
+    }
+
+    case 'tunnel_start': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $site = $str('site');
+        $e    = SiteScanner::entry($site, $root);
+        if (!$e) fail('Invalid site', 404);
+        try {
+            ok(Tunnel::start($site, $e['path'], (bool)$e['ssl'], $e['type'] === 'wordpress', !empty($body['protect']), Tunnel::siteTld()));
+        } catch (TunnelError $err) {
+            fail($err->getMessage());
+        }
+    }
+
+    case 'tunnel_stop': {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $site = $str('site');
+        $path = SiteScanner::sitePath($site, $root);
+        if (!$path) fail('Invalid site', 404);
+        Tunnel::stop($site, $path);
         ok();
     }
 

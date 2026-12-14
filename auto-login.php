@@ -57,6 +57,8 @@ $code = <<<PHP
 \$__vsm_fresh = (time() - (int)@filemtime(__FILE__)) < 60;
 @unlink(__FILE__);
 if (!\$__vsm_fresh) { http_response_code(410); exit('This login link has expired.'); }
+// Never through a live-URL tunnel: one-click login is for this Mac only.
+if (!empty(\$_SERVER['HTTP_CF_RAY']) || !empty(\$_SERVER['HTTP_CF_CONNECTING_IP'])) { http_response_code(403); exit; }
 
 require __DIR__ . '/wp-load.php';
 

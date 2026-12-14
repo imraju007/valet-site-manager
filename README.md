@@ -44,7 +44,7 @@ Runs on **macOS** (Laravel Valet or Herd) and **Windows** (Laravel Herd).
 - macOS: `bash setup.sh`
 - Windows: `powershell -ExecutionPolicy Bypass -File setup.ps1`
 
-The script makes sure PHP exists, then opens a 4-step wizard (system → applications → install → start) that installs whatever is missing — Valet/Herd, MySQL/MariaDB, WP-CLI, phpMyAdmin — and opens the dashboard. Already have Valet or Herd? Just visit the site; the wizard opens on the first visit. Re-run it any time from **Settings → Setup Wizard**.
+The script makes sure PHP exists, then opens a 4-step wizard (system → applications → install → start) that installs whatever is missing — Valet/Herd, MySQL/MariaDB, WP-CLI, phpMyAdmin, Cloudflare Tunnel (for Live URLs) — and opens the dashboard. Already have Valet or Herd? Just visit the site; the wizard opens on the first visit. Re-run it any time from **Settings → Setup Wizard**.
 
 See **[install.md](install.md)** for full step-by-step instructions for both platforms.
 
@@ -74,16 +74,18 @@ Visit **http://site-manager.test**
 
 Every site in your parked directory appears as a card showing its name, URL, type badge, SSL status, and debug indicator.
 
-Under the path, a meta row shows the WordPress version, database name and size, plugin/theme folder counts, the active theme, and when the site last changed (newest edit to its plugins, themes, uploads or wp-config, or to a post in the database). Database size, theme and last change load once the card scrolls into view and are cached for 5 minutes in `Storage/cache/card-meta/`.
+Under the path, a strip of labelled cells shows the WordPress version, database name and size, plugin count, the active theme (with how many themes are installed), and when the site last changed (newest edit to its plugins, themes, uploads or wp-config, or to a post in the database). Database size, theme and last change load once the card scrolls into view and are cached for 5 minutes in `Storage/cache/card-meta/`.
 
 | Button | Action |
 |--------|--------|
 | **Open** | Opens the site in your browser |
 | **Admin** | One-click login to `wp-admin` |
-| **Terminal** | Opens a terminal `cd`'d to the site root |
-| **WP-CLI** | Opens a terminal running `wp shell` |
+| **Terminal** | Opens the built-in terminal for the site (see below) |
+| **WP-CLI** | (⋯ menu) Opens the built-in terminal in WP-CLI mode |
+| **Files** | Opens the built-in file explorer and editor (see below) |
+| **Live** | Shares the site on a public `https://…trycloudflare.com` link (see below) |
 | **Explorer / Finder** | Opens the site folder in your file browser |
-| **IDE** | Opens the site in VS Code, Cursor, or PhpStorm |
+| **IDE** | Opens the site in VS Code, Cursor, or PhpStorm — or, under *Built-in*, the File Explorer / wp-config.php editor |
 
 Toggle which buttons appear in **Settings → Appearance → Action Buttons**.
 
@@ -111,6 +113,47 @@ Click the **Bug** icon on any WordPress site card to:
 ### Database Cleaner
 
 Click the **DB** icon to flush the object cache, delete all transients, and remove post revisions — all via WP-CLI.
+
+### File Explorer
+
+Edit a site's files without a code editor. Open it with a card's **Files** button, or hover the **IDE** button → *Built-in* → **File Explorer** (WordPress sites also get **Edit wp-config.php** there). Switch sites from the drop-down at the top.
+
+- **Edit** — click a file to open it in a tab. Syntax colouring for PHP, HTML, CSS/SCSS, JS/JSON, SQL, Markdown, YAML and shell; the file's own indentation (tabs or spaces) and line endings are kept. Unsaved tabs show a dot.
+- **Save** — `⌘S` / `Ctrl+S` or the Save button. PHP is syntax-checked first: a file with a parse error is not saved unless you choose *Save anyway*, so a typo can't take the site down. If the file changed on disk since you opened it (another editor, Git, a plugin update) you choose to overwrite it or load the new version.
+- **Find** — `⌘F` find, `⌥⌘F` / `Shift+Ctrl+F` replace, `⌘L` go to line, `⌘/` comment out. `⌘P` / `Ctrl+P` finds any file or folder by name (`themes/style` matches paths).
+- **Fold code** — arrows in the gutter mark both ends of every block (functions, classes, `if`s, arrays, comments, HTML tags): ▾ where it opens, ▴ where it closes. Click either one to collapse the block, ▸ or the `⋯` to expand it; hovering an arrow highlights both ends. *Collapse all* / *Expand all* are in the status bar (`⌘K ⌘0` / `⌘K ⌘J`), and `⌥⌘[` / `⌥⌘]` fold or unfold the block at the cursor.
+- **Create, rename, move** — new file / new folder buttons above the tree, `F2` or right-click → Rename, drag items onto a folder to move them, or Cut / Copy / Paste and Duplicate from the right-click menu.
+- **Upload** — drag files or whole folders from your computer onto a folder in the tree, or use the upload button. You're asked before existing files are replaced. The size limit is PHP's `upload_max_filesize` / `post_max_size`.
+- **Delete** — moves the item to `Storage/trash/<site>/` (not the system trash). *Undo* appears right after; items stay there for 7 days.
+- **Also** — download a file, or a folder as `.zip`; change permissions (644, 755 …); copy a path; images, video, audio and PDFs show a preview. Binary, non-UTF-8 and files over 5 MB open read-only with a download button.
+- Open tabs and expanded folders are remembered per site. With the terminal open, the explorer sits beside it.
+
+Paths can't leave the site's folder. A folder that is a symlink (e.g. a plugin linked to a repo) can be browsed and its files edited; deleting or moving it acts on the link, never on the repo. The editor (CodeMirror 5) loads from cdnjs with pinned integrity hashes; offline, a plain text editor is used instead.
+
+### Live URL
+
+The card's **Live** button puts a site on the internet through a free [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) — for showing a client, testing on a phone, or receiving webhooks. It needs `cloudflared`, which the setup wizard installs (the *Cloudflare Tunnel* item, ticked by default; or `brew install cloudflared` / `winget install --id Cloudflare.cloudflared`). No Cloudflare account.
+
+- **Go live** gives a random `https://<words>.trycloudflare.com` address in 5–15 seconds; copy or open it from the same window. A live site's button turns green with a pulsing dot.
+- **Password** (WordPress) — tick *Ask visitors for a password* and visitors must enter it (any user name, e.g. `preview`) before seeing anything.
+- **WordPress links** — while shared, a must-use plugin (`wp-content/mu-plugins/vsm-live-url.php`) rewrites links to `<site>.test` to the public address, for tunnel visitors only. Your local site, its database and settings are not changed. The plugin is removed when you stop sharing.
+- **Stop sharing** ends it. The link also stops when the Mac sleeps or restarts; you get a new random address next time.
+- Secured (HTTPS) sites are reached on port 443 locally, so Valet's http→https redirect doesn't get in the way.
+- Anyone with the link can reach the site. Files nginx serves directly (uploads, a `debug.log` when debug logging is on) are not covered by the password. One-click **Admin** login is refused through the tunnel — log in with the WordPress user name and password.
+- Quick tunnels are meant for testing: no uptime guarantee and a limit of about 200 requests in flight. For a fixed address on your own domain you need a named Cloudflare tunnel (not built in yet).
+- Windows support is written but untested.
+
+### Terminal
+
+The card's **Terminal** button opens a terminal panel beside the dashboard, already in that site's folder. The dashboard narrows to make room (site cards drop to 2 columns on screens up to 1920px wide); on phones the panel covers the page.
+
+- Switch between **Bash** and **WP-CLI** at the top; each mode has one-click quick commands.
+- ↑ / ↓ step through the commands you've run since opening the panel.
+- Output stays dark in both themes.
+
+### Activity Log
+
+A bar along the bottom of the window shows the latest action (create, clone, export, clean database…) and whether it is running, done or failed. Click it to open the full log: each action has a status dot, with every command and its output listed underneath. Steps that need `sudo` ask for the password right in the log. **Clear** empties it. The log keeps the last 100 actions in your browser (`localStorage`), not on the server.
 
 ### Tasks
 

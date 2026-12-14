@@ -5,7 +5,7 @@
 # Starts the setup wizard. The wizard is a PHP page, so this script only makes
 # sure PHP exists - installing Laravel Herd (which bundles PHP and Composer)
 # when it is missing - then serves the app on 127.0.0.1 and opens the wizard.
-# MariaDB, WP-CLI and phpMyAdmin are installed from the wizard.
+# MariaDB, WP-CLI, phpMyAdmin and cloudflared are installed from the wizard.
 $ErrorActionPreference = 'Stop'
 $Dir  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Port = if ($env:PORT) { $env:PORT } else { 8090 }

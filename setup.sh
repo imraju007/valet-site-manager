@@ -6,7 +6,7 @@
 # Starts the setup wizard. The wizard itself is a PHP page, so this script
 # only makes sure PHP exists (installing Homebrew + PHP on a brand-new Mac),
 # then serves the app on 127.0.0.1 and opens the wizard in your browser.
-# Everything else — Valet, MySQL, WP-CLI, phpMyAdmin — is installed from
+# Everything else — Valet, MySQL, WP-CLI, phpMyAdmin, cloudflared — is installed from
 # the wizard.
 set -euo pipefail
 

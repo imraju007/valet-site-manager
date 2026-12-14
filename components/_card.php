@@ -97,9 +97,8 @@ $db_name = $meta['db'];
     </a>
     <?php endif; ?>
 
-    <?php if ($installed['ides']): ?>
     <div class="ide-wrap">
-      <button class="btn btn-v" title="Open in IDE">
+      <button class="btn btn-v" title="Open in an IDE or the built-in editor">
         <svg><use href="#i-code"/></svg><span class="btn-lbl">IDE</span>
       </button>
       <div class="ide-menu">
@@ -118,9 +117,22 @@ $db_name = $meta['db'];
           <span class="ide-item-ic">✦</span><span>Cursor</span>
         </a>
         <?php endif; ?>
+        <?php if ($installed['ides']): ?><div class="om-sep"></div><?php endif; ?>
+        <div class="ide-hdr">Built-in</div>
+        <button class="ide-item ide-fx js-files" data-site="<?= $hn($e['name']) ?>" title="Browse, edit, upload and organise files">
+          <span class="ide-item-ic"><svg><use href="#i-folder"/></svg></span><span>File Explorer</span>
+        </button>
+        <?php if ($e['type'] === 'wordpress'): ?>
+        <button class="ide-item ide-fx js-files" data-site="<?= $hn($e['name']) ?>" data-path="wp-config.php" title="Edit wp-config.php">
+          <span class="ide-item-ic"><svg><use href="#i-edit"/></svg></span><span>Edit wp-config.php</span>
+        </button>
+        <?php endif; ?>
       </div>
     </div>
-    <?php endif; ?>
+
+    <button class="btn js-files" data-site="<?= $hn($e['name']) ?>" title="Browse and edit this site's files">
+      <svg><use href="#i-file"/></svg><span class="btn-lbl">Files</span>
+    </button>
 
     <button class="btn js-finder" data-site="<?= $hn($e['name']) ?>" title="Reveal in Finder">
       <svg><use href="#i-folder"/></svg><span class="btn-lbl">Finder</span>
@@ -131,6 +143,10 @@ $db_name = $meta['db'];
       <svg><use href="#i-terminal"/></svg><span class="btn-lbl">Terminal</span>
     </button>
     <?php endif; ?>
+
+    <button class="btn js-live" data-site="<?= $hn($e['name']) ?>" title="Share a public live URL (Cloudflare tunnel)">
+      <svg><use href="#i-live"/></svg><span class="btn-lbl">Live</span>
+    </button>
 
     <!-- 3-dot menu -->
     <div class="sc-dots-wrap">

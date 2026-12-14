@@ -93,7 +93,9 @@ foreach ($css_m[1] as $css_rel): ?>
 </div>
 
 <?php require_once __DIR__ . '/components/terminal.php'; ?>
+<?php require_once __DIR__ . '/components/file-explorer.php'; ?>
 <?php require_once __DIR__ . '/components/modals.php'; ?>
+<?php require_once __DIR__ . '/components/live-url.php'; ?>
 <?php require_once __DIR__ . '/components/tooltips.php'; ?>
 <?php require_once __DIR__ . '/components/activity-log.php'; ?>
 
@@ -115,6 +117,8 @@ const CSRF_TOKEN = <?php echo json_encode($csrf); ?>;
   'dist/styles/js/components/modals.js',
   'dist/styles/js/components/overview.js',
   'dist/styles/js/components/archive.js',
+  'dist/styles/js/components/file-explorer.js',
+  'dist/styles/js/components/live-url.js',
 ] as $js): ?>
 <script src="<?= $asset($js) ?>"></script>
 <?php endforeach; ?>

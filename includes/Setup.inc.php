@@ -46,6 +46,7 @@ final class Setup
                 ['id' => 'mysql',      'kind' => 'app', 'label' => 'MySQL',        'desc' => 'Database server for WordPress sites.', 'requires' => ['homebrew'], 'default' => true],
                 ['id' => 'wpcli',      'kind' => 'app', 'label' => 'WP-CLI',       'desc' => 'Creates sites, plugins, snapshots and debug toggles.', 'requires' => ['homebrew', 'php'], 'default' => true],
                 ['id' => 'phpmyadmin', 'kind' => 'app', 'label' => 'phpMyAdmin',   'desc' => 'Browse databases at phpmyadmin.test.', 'requires' => ['homebrew', 'valet', 'mysql'], 'default' => true],
+                ['id' => 'cloudflared', 'kind' => 'app', 'label' => 'Cloudflare Tunnel', 'desc' => 'Live URLs: share any site on a public https link (card → Live). Free, no account.', 'requires' => ['homebrew'], 'default' => true],
             ];
         }
         if ($os === 'windows') {
@@ -54,6 +55,7 @@ final class Setup
                 ['id' => 'mariadb',    'kind' => 'app', 'label' => 'MariaDB',      'desc' => 'MySQL-compatible database server for WordPress sites.', 'requires' => [], 'default' => true],
                 ['id' => 'wpcli',      'kind' => 'app', 'label' => 'WP-CLI',       'desc' => 'Creates sites, plugins, snapshots and debug toggles.', 'requires' => ['herd'], 'default' => true],
                 ['id' => 'phpmyadmin', 'kind' => 'app', 'label' => 'phpMyAdmin',   'desc' => 'Browse databases at phpmyadmin.test.', 'requires' => ['herd', 'mariadb'], 'default' => true],
+                ['id' => 'cloudflared', 'kind' => 'app', 'label' => 'Cloudflare Tunnel', 'desc' => 'Live URLs: share any site on a public https link (card → Live). Free, no account.', 'requires' => [], 'default' => true],
             ];
         }
         return [];
@@ -106,7 +108,15 @@ final class Setup
             'mysql'      => ['installed' => $has('mysql'), 'note' => $bin['mysql'] ?? ''],
             'wpcli'      => ['installed' => $has('wp'), 'note' => $bin['wp'] ?? ''],
             'phpmyadmin' => ['installed' => self::pmaLinked($platform), 'note' => self::pmaLinked($platform) ? 'phpmyadmin.test' : ''],
+            'cloudflared' => self::cloudflared(),
         ];
+    }
+
+    /** Shared by both OSes: Tunnel::bin() knows where each installer puts it. */
+    private static function cloudflared(): array
+    {
+        $bin = Tunnel::bin();
+        return ['installed' => $bin !== '', 'note' => $bin];
     }
 
     private static function detectWindows(Platform $platform): array
@@ -124,6 +134,7 @@ final class Setup
             'mariadb'    => ['installed' => $db !== [], 'note' => $db[0] ?? ''],
             'wpcli'      => ['installed' => is_file($herdBin . '\\wp.bat') || $wpCode === 0, 'note' => ''],
             'phpmyadmin' => ['installed' => self::pmaLinked($platform), 'note' => self::pmaLinked($platform) ? 'phpmyadmin.test' : ''],
+            'cloudflared' => self::cloudflared(),
         ];
     }
 
@@ -161,6 +172,7 @@ final class Setup
                 'phpmyadmin' => 'brew install phpmyadmin'
                               . ' && php ' . $q($pmaHelper) . ' "$(brew --prefix)/etc/phpmyadmin.config.inc.php"'
                               . ' && cd "$(brew --prefix)/share/phpmyadmin" && valet link phpmyadmin',
+                'cloudflared' => 'brew install cloudflared',
                 default      => null,
             };
         }
@@ -187,6 +199,7 @@ final class Setup
                     . 'Copy-Item "$dst\\config.sample.inc.php" "$dst\\config.inc.php"; Write-Output "phpMyAdmin extracted to $dst"'
                 ) . ' && php "' . $pmaHelper . '" "' . $pmaDir . '\\config.inc.php"'
                   . ' && cd /d "' . $pmaDir . '" && herd link phpmyadmin',
+                'cloudflared' => $winget('Cloudflare.cloudflared'),
                 default      => null,
             };
         }

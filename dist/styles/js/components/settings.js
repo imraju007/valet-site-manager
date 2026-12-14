@@ -176,6 +176,8 @@ const BTN_VIS_KEY = 'sh-btn-vis';
 const BTN_VIS_MAP = {
   open:     'hide-btn-open',
   ide:      'hide-btn-ide',
+  files:    'hide-btn-files',
+  live:     'hide-btn-live',
   finder:   'hide-btn-finder',
   tasks:    'hide-btn-tasks',
   delete:   'hide-btn-delete',

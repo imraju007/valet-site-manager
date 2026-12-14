@@ -93,6 +93,8 @@ $$('.type-tab').forEach(tab => {
 ═══════════════════════════════════════════════════════ */
 $('#search').addEventListener('input', applyFilters);
 document.addEventListener('keydown', e => {
+  // The file explorer has its own keys (typing "/" in code, Esc in find bars).
+  if (e.target.closest?.('.fx')) return;
   if (e.key==='Escape') {
     closeAllModals();
     if (S.tp.open) closeTerminal();

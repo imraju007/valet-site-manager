@@ -70,8 +70,8 @@ foreach ($css_m[1] as $css_rel): ?>
 
       <div class="su-os" role="radiogroup" aria-label="Operating system">
         <?php foreach ([
-          ['macos',   'macOS',   'Laravel Valet + Homebrew, MySQL, WP-CLI, phpMyAdmin'],
-          ['windows', 'Windows', 'Laravel Herd (Valet for Windows), MariaDB, WP-CLI, phpMyAdmin'],
+          ['macos',   'macOS',   'Laravel Valet + Homebrew, MySQL, WP-CLI, phpMyAdmin, Cloudflare Tunnel'],
+          ['windows', 'Windows', 'Laravel Herd (Valet for Windows), MariaDB, WP-CLI, phpMyAdmin, Cloudflare Tunnel'],
         ] as [$key, $name, $stack]):
           $is_host = $key === $host_os; ?>
         <button class="su-os-card<?= $is_host ? ' active' : ' is-off' ?>" type="button" role="radio"
