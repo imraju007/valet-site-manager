@@ -15,18 +15,22 @@ $db_name = $meta['db'];
   data-site="<?= $hn($e['name']) ?>"
   data-search="<?= $hn(strtolower($e['name'])) ?>"
   data-type="<?= $hn($e['type']) ?>"
-  data-debug="unknown">
+  data-ssl="<?= $e['ssl'] ? '1' : '0' ?>"
+  data-debug="unknown"
+  role="listitem" tabindex="0">
   <div class="sc-accent"></div>
   <div class="sc-top">
     <div class="sc-top-name">
       <div class="sc-dot"></div>
       <span class="sc-name"><?= $hn($e['name']) ?></span>
+      <button class="sc-star js-star" type="button" data-site="<?= $hn($e['name']) ?>" title="Star" aria-label="Star"><svg><use href="#i-star"/></svg></button>
     </div>
     <div class="sc-top-badges">
       <span class="sc-type-badge sc-type-<?= $e['type'] ?>"><?= $e['type'] === 'wordpress' ? 'WP' : 'Static' ?></span>
       <?php if ($e['ssl']): ?><span class="sc-ssl-badge" title="HTTPS enabled"><svg width="9" height="9"><use href="#i-lock"/></svg></span><?php endif; ?>
       <?php if ($e['type'] === 'wordpress'): ?><span class="sc-debug-badge" title="WP_DEBUG_LOG enabled" style="display:none"><svg width="9" height="9"><use href="#i-bug"/></svg></span><?php endif; ?>
       <?php if ($e['type'] === 'wordpress'): ?><span class="sc-php-badge js-php-badge" data-site="<?= $hn($e['name']) ?>" title="PHP version — click to switch">···</span><?php endif; ?>
+      <span class="sc-live-badge" title="Shared on a live URL">Live</span>
       <span class="sc-note-badge" title="Has note" style="display:<?= $note !== '' ? 'inline-flex' : 'none' ?>"><svg width="9" height="9"><use href="#i-note"/></svg></span>
     </div>
     <span class="sc-url"><?= $hn($e['url']) ?></span>
@@ -97,6 +101,8 @@ $db_name = $meta['db'];
     </a>
     <?php endif; ?>
 
+    <!-- secondary actions: shown on cards; in the list they live in the site page / ⋯ menu -->
+    <div class="sc-sec">
     <div class="ide-wrap">
       <button class="btn btn-v" title="Open in an IDE or the built-in editor">
         <svg><use href="#i-code"/></svg><span class="btn-lbl">IDE</span>
@@ -147,6 +153,7 @@ $db_name = $meta['db'];
     <button class="btn js-live" data-site="<?= $hn($e['name']) ?>" title="Share a public live URL (Cloudflare tunnel)">
       <svg><use href="#i-live"/></svg><span class="btn-lbl">Live</span>
     </button>
+    </div><!-- /.sc-sec -->
 
     <!-- 3-dot menu -->
     <div class="sc-dots-wrap">
@@ -154,6 +161,10 @@ $db_name = $meta['db'];
         <svg width="14" height="14"><use href="#i-dots"/></svg>
       </button>
       <div class="sc-menu">
+        <button class="sc-menu-item js-site-open" data-site="<?= $hn($e['name']) ?>" title="Open this site's page (Enter)">
+          <svg width="12" height="12"><use href="#i-chevr"/></svg> Open site page
+        </button>
+        <div class="sc-menu-div"></div>
 
         <?php if ($e['type'] === 'wordpress'): ?>
         <div class="sc-menu-hdr">Dev Tools</div>

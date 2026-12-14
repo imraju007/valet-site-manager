@@ -83,6 +83,11 @@
             </div><!-- /app-col right -->
           </div><!-- /app-cols -->
 
+          <!-- ── Window ───────────────────────────────────────────────── -->
+          <div class="app-sec-div"></div>
+          <div class="app-field-label" style="margin-bottom:12px">Window</div>
+          <label class="btn-vis-row" style="max-width:420px"><span>Background art behind the window</span><span class="tgl-sw"><input type="checkbox" id="tgl-bg-art"><span class="tgl-track"></span></span></label>
+
           <!-- ── Button Visibility ─────────────────────────────────────── -->
           <div class="app-sec-div"></div>
           <div class="app-field-label" style="margin-bottom:12px">Action Button Visibility</div>

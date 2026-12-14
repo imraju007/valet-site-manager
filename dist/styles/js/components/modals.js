@@ -45,7 +45,11 @@ function _applyDirForType(isWp) {
   _checkClear('cs-dir');
 }
 
-$('#create-site-btn').addEventListener('click', () => {
+// Toolbar "New site", the empty-state button and the ⌘K palette all open it.
+document.addEventListener('click', e => {
+  if (e.target.closest('#create-site-btn, .js-create-site')) openCreateSite();
+});
+function openCreateSite() {
   csName.value = '';
   csLog.style.display = 'none';
   csLogArea.innerHTML = '';
@@ -71,7 +75,7 @@ $('#create-site-btn').addEventListener('click', () => {
   });
   openModal('modal-create-site');
   setTimeout(() => csName.focus(), 60);
-});
+}
 
 $$('input[name="cs-type"]').forEach(radio => radio.addEventListener('change', () => {
   const isWp = document.getElementById('cs-type-wp').checked;

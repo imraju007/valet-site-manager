@@ -1,8 +1,10 @@
-/* Valet Site Manager — main stylesheet */
+/* Valet Site Manager — main stylesheet
+   desktop.css comes last: the window chrome and the calm restyle of the
+   shared components. (header.css + overview.css — the old rail, stat
+   tiles and glass layer — were retired in the 2026-12 desktop redesign.) */
 @import url('components/variables.css');
 @import url('components/reset.css');
 @import url('components/layout.css');
-@import url('components/header.css');
 @import url('components/buttons.css');
 @import url('components/toolbar.css');
 @import url('components/site-card.css');
@@ -14,7 +16,7 @@
 @import url('components/forms.css');
 @import url('components/tooltips.css');
 @import url('components/misc.css');
-@import url('components/overview.css');
 @import url('components/archive.css');
 @import url('components/file-explorer.css');
 @import url('components/live-url.css');
+@import url('components/desktop.css');

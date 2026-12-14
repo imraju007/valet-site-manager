@@ -1356,15 +1356,25 @@ const fx = (() => {
     if (st.tabs.some(t => t.dirty)) { e.preventDefault(); e.returnValue = ''; }
   });
 
-  // Entry points: card button + ⋯ menu item
+  // Entry points: card button, IDE menu items, ⌘K. The explorer lives in
+  // the site page's Files tab (site-view.js); standalone open() remains.
   document.addEventListener('click', e => {
     const b = e.target.closest('.js-files');
     if (!b) return;
     e.preventDefault();
     if (typeof closeScMenu === 'function') closeScMenu();
     if (typeof _closeAllHoverMenus === 'function') _closeAllHoverMenus();   // IDE menu
-    open(b.dataset.site, b.dataset.path || '');
+    if (typeof siteView !== 'undefined') siteView.open(b.dataset.site, 'files', { path: b.dataset.path || '' });
+    else open(b.dataset.site, b.dataset.path || '');
   });
 
-  return { open, close };
+  /** Embedded use: show/hide without the unsaved-changes prompt (tabs stay open). */
+  function setActive(on) {
+    root.classList.toggle('open', on);
+    root.setAttribute('aria-hidden', on ? 'false' : 'true');
+    document.body.classList.toggle('fx-open', on);
+    if (!on) hideMenu();
+  }
+
+  return { open, close, setActive, hasDirty: () => st.tabs.some(t => t.dirty), site: () => st.site };
 })();

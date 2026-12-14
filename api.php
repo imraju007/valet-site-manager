@@ -91,6 +91,23 @@ if (str_starts_with($action, 'fm_')) {
 
 switch ($action) {
 
+    // ── Status bar: are the local services answering? ─────────────────────
+    case 'services_status': {
+        $port = static function (int $p): bool {
+            $s = @fsockopen('127.0.0.1', $p, $errno, $errstr, 0.4);
+            if (!$s) return false;
+            fclose($s);
+            return true;
+        };
+        // This request itself is served by nginx + PHP-FPM, so those are up;
+        // the database is the one that is often stopped.
+        ok([
+            'web'   => $port(80),
+            'php'   => PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION,
+            'mysql' => $port(3306),
+        ]);
+    }
+
     // ── Sudo pre-flight check ─────────────────────────────────────────────
     case 'check_sudo': {
         ok(['needs_password' => $platform->needsSudoPassword()]);

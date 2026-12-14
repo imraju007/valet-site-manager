@@ -6,8 +6,18 @@ const TP = $('#terminal-panel');
 document.addEventListener('click', e => {
   const btn = e.target.closest('.js-term');
   if (!btn) return;
-  openTerminal(btn.dataset.site, btn.dataset.mode || 'bash');
+  // The terminal is the site page's Terminal tab (site-view.js).
+  if (typeof siteView !== 'undefined') siteView.open(btn.dataset.site, 'terminal', { mode: btn.dataset.mode || 'bash' });
+  else openTerminal(btn.dataset.site, btn.dataset.mode || 'bash');
 });
+
+/** Switch BASH / WP-CLI without clearing the output (site page). */
+function setTermMode(mode) {
+  S.tp.mode = mode;
+  $$('.tp-tab').forEach(t => t.classList.toggle('active', t.dataset.mode === mode));
+  renderQuickCmds();
+  updatePrompt();
+}
 
 $('#tp-close').addEventListener('click', closeTerminal);
 

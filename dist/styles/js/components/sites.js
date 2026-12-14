@@ -12,31 +12,42 @@ document.addEventListener('click', e => { if (!e.target.closest('.hdr-more')) cl
 
 const VALID_TABS = new Set(['sites', 'tasks', 'settings', 'archive', 'pma']);
 
-// Top-bar title + subtitle per tab (the Sites subtitle is rendered by PHP).
+// Toolbar title + subtitle per section (the Sites subtitle is rendered by PHP).
+const SITES_SUB = $('#page-sub')?.textContent || '';
 const PAGE_HEADS = {
-  sites:    ['Overview', $('#page-sub')?.textContent || ''],
-  tasks:    ['Tasks',    'A task board for each site'],
-  archive:  ['Archive',  'Sites hidden from the overview'],
-  settings: ['Settings', 'New-site defaults, credentials and appearance'],
-  pma:      ['phpMyAdmin', 'Databases on this machine'],
+  sites:    ['All sites', SITES_SUB],
+  tasks:    ['Tasks',     'A task board for each site'],
+  archive:  ['Archived',  'Sites hidden from the list'],
+  settings: ['Settings',  'New-site defaults, credentials and appearance'],
+  pma:      ['Databases', 'phpMyAdmin for every database on this machine'],
+};
+// Sidebar filters → toolbar title on the Sites section.
+const FILTER_TITLES = {
+  all: 'All sites', starred: 'Starred', wordpress: 'WordPress', static: 'Static sites',
+  live: 'Live now', https: 'HTTPS sites', debug: 'Debug log on',
 };
 
 function switchTab(tab, pushHash = true) {
   if (!VALID_TABS.has(tab)) tab = 'sites';
-  if (pushHash) location.hash = tab;
+  if (pushHash && location.hash !== '#' + tab) location.hash = tab;
+  S.tab = tab;
+  $('#side').dataset.tab = tab;
   $$('.nav-btn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab===tab));
-  $$('.hdr-more-item[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab===tab));
+  $('#panel-site')?.classList.add('hidden');            // the site page (site-view.js)
+  document.body.classList.remove('in-site');
+  if ($('#sv-back')) $('#sv-back').hidden = true;
   $('#panel-sites').classList.toggle('hidden', tab!=='sites');
   $('#panel-tasks').classList.toggle('hidden', tab!=='tasks');
   $('#panel-settings').classList.toggle('hidden', tab!=='settings');
   $('#panel-archive').classList.toggle('hidden', tab!=='archive');
   $('#panel-pma')?.classList.toggle('hidden', tab!=='pma');
   $('#search-wrap').style.display = tab==='sites' ? '' : 'none';
+  if ($('#view-toggle')) $('#view-toggle').style.display = tab==='sites' ? '' : 'none';
   if ($('#pma-acts')) $('#pma-acts').hidden = tab!=='pma' || !$('#pma-frame');
   // Load phpMyAdmin the first time its tab opens, not with the dashboard.
   const pf = $('#pma-frame');
   if (tab==='pma' && pf && !pf.getAttribute('src')) pf.src = pf.dataset.src;
-  const head = PAGE_HEADS[tab];
+  const head = tab === 'sites' ? [FILTER_TITLES[S.typeFilter] || 'All sites', SITES_SUB] : PAGE_HEADS[tab];
   $('#page-title').textContent = head[0];
   $('#page-sub').textContent   = head[1];
   document.title = `${head[0]} · Site Manager`;
@@ -49,8 +60,9 @@ function _tabFromHash() {
   return VALID_TABS.has(h) ? h : 'sites';
 }
 
-window.addEventListener('hashchange', () => switchTab(_tabFromHash(), false));
-switchTab(_tabFromHash(), false);
+// #site/<name>/<tab> is the site page — site-view.js routes those.
+window.addEventListener('hashchange', () => { if (!location.hash.startsWith('#site/')) switchTab(_tabFromHash(), false); });
+if (!location.hash.startsWith('#site/')) switchTab(_tabFromHash(), false);
 
 async function loadSettingsDefaults() {
   const r = await api('get_settings', null, 'GET');
@@ -85,6 +97,7 @@ $$('.type-tab').forEach(tab => {
     S.typeFilter = tab.dataset.type;
     $$('.type-tab').forEach(t => t.classList.toggle('active', t === tab));
     applyFilters();
+    switchTab('sites');            // also leaves a site page / other section
   });
 });
 
@@ -97,7 +110,8 @@ document.addEventListener('keydown', e => {
   if (e.target.closest?.('.fx')) return;
   if (e.key==='Escape') {
     closeAllModals();
-    if (S.tp.open) closeTerminal();
+    // The terminal is a tab of the site page now; Esc there goes back (site-view.js).
+    if (S.tp.open && !$('#terminal-panel')?.classList.contains('tp-embedded')) closeTerminal();
   }
   if (e.key==='/' && e.target!==$('#search') && !e.target.closest('.modal,.tp')) {
     e.preventDefault(); $('#search').focus();
@@ -107,16 +121,16 @@ document.addEventListener('keydown', e => {
 /* ═══════════════════════════════════════════════════════
    VIEW MODE
 ═══════════════════════════════════════════════════════ */
-// Views: 'grid-2' … 'grid-5' (column count) or 'list'.
-const VIEWS = ['grid-2', 'grid-3', 'grid-4', 'grid-5', 'list'];
+// Views: 'list' (default, dense rows) or 'grid-3' (cards; the grid fills
+// the width by itself). Saved under a new key so everyone starts on the list.
+const VIEWS = ['list', 'grid-3'];
 
 $$('.vt-btn[data-view]').forEach(b => b.addEventListener('click', ()=> setView(b.dataset.view)));
 
 function setView(v) {
-  // Default 4 columns — also for the plain 'grid' saved before column choices existed.
-  if (!VIEWS.includes(v)) v = 'grid-4';
+  if (!VIEWS.includes(v)) v = 'list';
   S.view = v;
-  try { localStorage.setItem('sh-view', v); } catch (e) {}
+  try { localStorage.setItem('vsm-view', v); } catch (e) {}
   const c = $('#sites-container');
   if (!c) return;
   const isList = v === 'list';
@@ -129,7 +143,7 @@ function setView(v) {
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
-setView(S.view);
+setView((() => { try { return localStorage.getItem('vsm-view'); } catch (e) { return null; } })() || 'list');
 
 /* ═══════════════════════════════════════════════════════
    FILTER / SORT
@@ -164,19 +178,35 @@ function initFilterMenu() {
 }
 initFilterMenu();
 
+/** Sidebar filter test for one site row/card. */
+function _matchesType(card) {
+  switch (S.typeFilter) {
+    case 'all':       return true;
+    case 'starred':   return typeof isStarred === 'function' && isStarred(card.dataset.site);
+    case 'live':      return card.classList.contains('is-live');
+    case 'https':     return card.dataset.ssl === '1';
+    case 'debug':     return card.dataset.debug === 'on';
+    default:          return card.dataset.type === S.typeFilter;
+  }
+}
+
 function applyFilters() {
   const q    = $('#search').value.toLowerCase().trim();
-  const cards = $$('.sc');
+  const container = $('#sites-container');
+  const cards = container ? $$('.sc', container) : [];
   let vis = 0;
 
-  // Sort within each group to preserve grouping structure
-  const container = $('#sites-container');
+  // Sort within each group to preserve grouping structure.
+  // S.sort: 'az' | 'za' | 'updated' | 'updated-asc' (column headers).
   if (container) {
+    const upd = c => +(c.dataset.updated || 0);
     $$('.site-group', container).forEach(group => {
       const groupCards = [...$$('.sc', group)];
       groupCards.sort((a, b) => {
+        if (S.sort === 'updated')     return upd(b) - upd(a) || a.dataset.search.localeCompare(b.dataset.search);
+        if (S.sort === 'updated-asc') return upd(a) - upd(b) || a.dataset.search.localeCompare(b.dataset.search);
         const na = a.dataset.search, nb = b.dataset.search;
-        return S.sort==='az' ? na.localeCompare(nb) : nb.localeCompare(na);
+        return S.sort==='za' ? nb.localeCompare(na) : na.localeCompare(nb);
       });
       groupCards.forEach(c => group.appendChild(c));
     });
@@ -184,14 +214,11 @@ function applyFilters() {
 
   cards.forEach(card => {
     const nameMatch = !q || card.dataset.search.includes(q);
-    let filterMatch = true;
-    if (S.filter==='debug-on')  filterMatch = card.dataset.debug==='on';
-    if (S.filter==='debug-off') filterMatch = card.dataset.debug==='off';
-    const typeMatch = S.typeFilter === 'all' || card.dataset.type === S.typeFilter;
-    const show = nameMatch && filterMatch && typeMatch;
+    const show = nameMatch && _matchesType(card);
     card.classList.toggle('site-hidden', !show);
     if (show) vis++;
   });
+  $('#sl-empty')?.classList.toggle('site-hidden', vis > 0);
 
   // Hide groups that have no visible cards; hide group header when a type is selected
   if (container) {
@@ -720,8 +747,8 @@ async function loadPhpVersion(site) {
 }
 
 function updatePhpBadge(site, ver) {
-  const badge = $(`.js-php-badge[data-site="${CSS.escape(site)}"]`);
-  if (badge) badge.textContent = 'PHP ' + ver;
+  // every badge for the site: its row/card and the site page header
+  $$(`.js-php-badge[data-site="${CSS.escape(site)}"]`).forEach(b => { b.textContent = 'PHP ' + ver; });
 }
 
 const phpObserver = new IntersectionObserver(entries => {
@@ -750,10 +777,20 @@ function fmtAgo(ts) {
 }
 
 const metaSeen = new Set();
-async function loadCardMeta(site) {
-  if (metaSeen.has(site)) return;
+const SITE_META = {};          // site → card_meta result (the site page reads it too)
+const metaPending = {};        // site → in-flight request, so a second caller waits for it
+async function loadCardMeta(site, fresh = false) {
+  if (!fresh && metaPending[site]) return metaPending[site];
+  if (metaSeen.has(site) && !fresh) return SITE_META[site];
   metaSeen.add(site);
-  const r = await api('card_meta', { site }, 'GET');
+  const req = api('card_meta', fresh ? { site, fresh: 1 } : { site }, 'GET');
+  metaPending[site] = req.then(() => SITE_META[site]);
+  const r = await req;
+  delete metaPending[site];
+  if (r.ok) SITE_META[site] = r;
+  // "Updated" column sort key
+  $$(`.sc[data-site="${CSS.escape(site)}"]`).forEach(c => { c.dataset.updated = r.ok && r.activity ? r.activity : 0; });
+  document.dispatchEvent(new CustomEvent('sitemeta', { detail: { site, meta: r } }));
   $$(`.sc-meta[data-site="${CSS.escape(site)}"]`).forEach(row => {
     const set = (cell, text, cls) => {
       const v = cell?.querySelector('.sc-mc-v');
@@ -790,6 +827,7 @@ async function loadCardMeta(site) {
       } else set(act, '—');
     }
   });
+  return r;
 }
 
 const metaObserver = new IntersectionObserver(entries => {

@@ -70,24 +70,47 @@ Visit **http://site-manager.test**
 
 ## Features
 
-### Site Cards
+### The window
 
-Every site in your parked directory appears as a card showing its name, URL, type badge, SSL status, and debug indicator.
+Site Manager is laid out like a desktop app:
 
-Under the path, a strip of labelled cells shows the WordPress version, database name and size, plugin count, the active theme (with how many themes are installed), and when the site last changed (newest edit to its plugins, themes, uploads or wp-config, or to a post in the database). Database size, theme and last change load once the card scrolls into view and are cached for 5 minutes in `Storage/cache/card-meta/`.
+- **Sidebar** (left) — *All sites*, *Starred*, *WordPress*, *Static*, *Live now*, *HTTPS* and *Debug log on* filter the sites list, each with a count. Below: *Tasks*, *Databases* (phpMyAdmin), *Archived*, *Export / Import*, then *Settings* and the light/dark switch. Hide it with the toolbar button or `⌘\`.
+- **Toolbar** — the current section's title, **Search or jump to… `⌘K`** (the command palette), a filter box (`/`), list/cards switch and **New site**.
+- **Status bar** (bottom) — the latest action on the left; whether nginx, PHP and MySQL are answering, and how many sites are live, on the right. Click it to open the full activity log.
 
-| Button | Action |
-|--------|--------|
-| **Open** | Opens the site in your browser |
-| **Admin** | One-click login to `wp-admin` |
-| **Terminal** | Opens the built-in terminal for the site (see below) |
-| **WP-CLI** | (⋯ menu) Opens the built-in terminal in WP-CLI mode |
-| **Files** | Opens the built-in file explorer and editor (see below) |
-| **Live** | Shares the site on a public `https://…trycloudflare.com` link (see below) |
-| **Explorer / Finder** | Opens the site folder in your file browser |
-| **IDE** | Opens the site in VS Code, Cursor, or PhpStorm — or, under *Built-in*, the File Explorer / wp-config.php editor |
+Surfaces are calm and solid in both themes; glass is only used for menus, the palette and sheets. The coloured background art from earlier versions can be turned back on in **Settings → Appearance → Window**.
 
-Toggle which buttons appear in **Settings → Appearance → Action Buttons**.
+### Sites list
+
+Sites are listed as dense rows (or cards — switch in the toolbar): name with PHP / HTTPS / debug / live badges and the URL, then WordPress version, database name and size, plugin count, active theme and when the site last changed (newest edit to its plugins, themes, uploads or wp-config, or to a post). The slower facts load as rows scroll into view and are cached for 5 minutes in `Storage/cache/card-meta/`.
+
+- Hover a row for **Open** and **Admin**; **⋯** has every other action.
+- Click a row — or select it with `↑`/`↓` and press `Enter` — to open its **site page**.
+- `O` opens the selected site in the browser, `A` opens WP Admin, `S` stars it. Click *Name* or *Updated* in the header to sort.
+- ☆ on a row stars the site; starred sites have their own sidebar filter and show first in `⌘K`.
+
+### Site page
+
+Everything about one site on one page: name, badges, **Open**, **Admin**, your installed IDEs and **Finder** at the top, then tabs (`1`–`8` switch between them, `Esc` or ‹ goes back):
+
+| Tab | What's in it |
+|---|---|
+| **Overview** | Quick actions, address, folder (copy), HTTPS, last change, WordPress version, active theme, plugins, database + size, debug log state, and a note that saves as you type |
+| **Files** | The built-in file explorer and editor (below) |
+| **Terminal** | The built-in terminal, already in the site's folder (Bash or WP-CLI) |
+| **Database** *(WordPress)* | Name and size, open in phpMyAdmin, clean database, export — and **snapshots**: take, restore or delete full database copies |
+| **Logs** *(WordPress)* | Debug log switch and the last 300 lines of `debug.log`, errors highlighted; refresh, open the file, clear |
+| **Live URL** | Share the site on a public link (below) |
+| **Tasks** | The site's tasks: tick them off, add new ones, or open the full board |
+| **Settings** | PHP version, HTTPS, wp-config flags, edit wp-config.php, clone, export, archive / unarchive, delete |
+
+Pages have their own address (`#site/<name>/<tab>`), so the browser's back button and bookmarks work.
+
+### Command palette
+
+`⌘K` (`Ctrl K`) opens a search over every site and action. Type a site name to jump to it, or a site plus an action — `bricks admin`, `divimerc logs`, `kirki live` — to run it straight away. With nothing typed it shows recent and starred sites and the general actions (New site, Export / Import, go to Tasks / Databases / Settings, switch theme, toggle sidebar, list or cards, run the setup wizard).
+
+Toggle which row/card buttons appear in **Settings → Appearance → Action Buttons**.
 
 ### Create a New Site
 
@@ -104,19 +127,19 @@ Each step streams live in the activity log panel.
 
 ### Debug Log
 
-Click the **Bug** icon on any WordPress site card to:
+The **Logs** tab of a WordPress site page (also *Debug Log* in a row's ⋯ menu):
 
-- Toggle `WP_DEBUG` / `WP_DEBUG_LOG` on or off (badge appears in the card header when enabled)
-- View the last 300 lines of `wp-content/debug.log`
+- Switch `WP_DEBUG` / `WP_DEBUG_LOG` on or off (a *Debug log on* badge shows on the row and the page; the sidebar filter lists every site with it on)
+- View the last 300 lines of `wp-content/debug.log`, errors and warnings highlighted
 - Clear the log with one click
 
 ### Database Cleaner
 
-Click the **DB** icon to flush the object cache, delete all transients, and remove post revisions — all via WP-CLI.
+**Clean database** on the **Database** tab (or *Clean DB* in the ⋯ menu) flushes the object cache, deletes all transients and removes post revisions — all via WP-CLI.
 
 ### File Explorer
 
-Edit a site's files without a code editor. Open it with a card's **Files** button, or hover the **IDE** button → *Built-in* → **File Explorer** (WordPress sites also get **Edit wp-config.php** there). Switch sites from the drop-down at the top.
+Edit a site's files without a code editor: the **Files** tab of a site page (also the card's **Files** button, the **IDE** menu → *Built-in*, or `⌘K` → *site* Files; *Edit wp-config.php* opens that file directly).
 
 - **Edit** — click a file to open it in a tab. Syntax colouring for PHP, HTML, CSS/SCSS, JS/JSON, SQL, Markdown, YAML and shell; the file's own indentation (tabs or spaces) and line endings are kept. Unsaved tabs show a dot.
 - **Save** — `⌘S` / `Ctrl+S` or the Save button. PHP is syntax-checked first: a file with a parse error is not saved unless you choose *Save anyway*, so a typo can't take the site down. If the file changed on disk since you opened it (another editor, Git, a plugin update) you choose to overwrite it or load the new version.
@@ -126,15 +149,15 @@ Edit a site's files without a code editor. Open it with a card's **Files** butto
 - **Upload** — drag files or whole folders from your computer onto a folder in the tree, or use the upload button. You're asked before existing files are replaced. The size limit is PHP's `upload_max_filesize` / `post_max_size`.
 - **Delete** — moves the item to `Storage/trash/<site>/` (not the system trash). *Undo* appears right after; items stay there for 7 days.
 - **Also** — download a file, or a folder as `.zip`; change permissions (644, 755 …); copy a path; images, video, audio and PDFs show a preview. Binary, non-UTF-8 and files over 5 MB open read-only with a download button.
-- Open tabs and expanded folders are remembered per site. With the terminal open, the explorer sits beside it.
+- Open tabs and expanded folders are remembered per site, and stay open while you switch between the page's tabs.
 
 Paths can't leave the site's folder. A folder that is a symlink (e.g. a plugin linked to a repo) can be browsed and its files edited; deleting or moving it acts on the link, never on the repo. The editor (CodeMirror 5) loads from cdnjs with pinned integrity hashes; offline, a plain text editor is used instead.
 
 ### Live URL
 
-The card's **Live** button puts a site on the internet through a free [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) — for showing a client, testing on a phone, or receiving webhooks. It needs `cloudflared`, which the setup wizard installs (the *Cloudflare Tunnel* item, ticked by default; or `brew install cloudflared` / `winget install --id Cloudflare.cloudflared`). No Cloudflare account.
+The site page's **Live URL** tab (or a card's **Live** button) puts a site on the internet through a free [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) — for showing a client, testing on a phone, or receiving webhooks. It needs `cloudflared`, which the setup wizard installs (the *Cloudflare Tunnel* item, ticked by default; or `brew install cloudflared` / `winget install --id Cloudflare.cloudflared`). No Cloudflare account.
 
-- **Go live** gives a random `https://<words>.trycloudflare.com` address in 5–15 seconds; copy or open it from the same window. A live site's button turns green with a pulsing dot.
+- **Go live** gives a random `https://<words>.trycloudflare.com` address in 5–15 seconds; copy or open it from the same tab. Live sites get a pulsing *Live* badge, appear under *Live now* in the sidebar and are counted in the status bar.
 - **Password** (WordPress) — tick *Ask visitors for a password* and visitors must enter it (any user name, e.g. `preview`) before seeing anything.
 - **WordPress links** — while shared, a must-use plugin (`wp-content/mu-plugins/vsm-live-url.php`) rewrites links to `<site>.test` to the public address, for tunnel visitors only. Your local site, its database and settings are not changed. The plugin is removed when you stop sharing.
 - **Stop sharing** ends it. The link also stops when the Mac sleeps or restarts; you get a new random address next time.
@@ -145,7 +168,7 @@ The card's **Live** button puts a site on the internet through a free [Cloudflar
 
 ### Terminal
 
-The card's **Terminal** button opens a terminal panel beside the dashboard, already in that site's folder. The dashboard narrows to make room (site cards drop to 2 columns on screens up to 1920px wide); on phones the panel covers the page.
+The **Terminal** tab of a site page (or a card's **Terminal** button, or `⌘K`) is a terminal already in that site's folder.
 
 - Switch between **Bash** and **WP-CLI** at the top; each mode has one-click quick commands.
 - ↑ / ↓ step through the commands you've run since opening the panel.
@@ -153,7 +176,7 @@ The card's **Terminal** button opens a terminal panel beside the dashboard, alre
 
 ### Activity Log
 
-A bar along the bottom of the window shows the latest action (create, clone, export, clean database…) and whether it is running, done or failed. Click it to open the full log: each action has a status dot, with every command and its output listed underneath. Steps that need `sudo` ask for the password right in the log. **Clear** empties it. The log keeps the last 100 actions in your browser (`localStorage`), not on the server.
+The status bar along the bottom of the window shows the latest action (create, clone, export, clean database…) and whether it is running, done or failed. Click it to open the full log: each action has a status dot, with every command and its output listed underneath. Steps that need `sudo` ask for the password right in the log. **Clear** empties it. The log keeps the last 100 actions in your browser (`localStorage`), not on the server.
 
 ### Tasks
 

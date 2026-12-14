@@ -44,6 +44,12 @@
   <symbol id="i-palette" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2.5a7.5 7.5 0 000 15c1 0 1.5-.6 1.5-1.4 0-.9-.7-1.3-.7-2.1 0-.8.6-1.5 1.5-1.5H14a3.5 3.5 0 003.5-3.5c0-3.6-3.4-6.5-7.5-6.5z"/><circle cx="6.5" cy="9" r=".6" fill="currentColor"/><circle cx="9" cy="6" r=".6" fill="currentColor"/><circle cx="12.8" cy="6.8" r=".6" fill="currentColor"/></symbol>
   <symbol id="i-clock" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></symbol>
   <symbol id="i-arrow-ur" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 14L14 6M7 6h7v7"/></symbol>
+  <!-- desktop shell -->
+  <symbol id="i-star" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z"/></symbol>
+  <symbol id="i-star-fill" viewBox="0 0 20 20" fill="currentColor"><path d="M10 2.8l2.2 4.6 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5L2.8 8.1l5-.7z"/></symbol>
+  <symbol id="i-sidebar" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2.5" y="3.5" width="15" height="13" rx="2.5"/><path d="M7.5 3.5v13"/></symbol>
+  <symbol id="i-chevl" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12.5 4.5L7 10l5.5 5.5"/></symbol>
+  <symbol id="i-cog-sm" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6h8M15 6h1M4 14h1M8 14h8"/><circle cx="13.5" cy="6" r="1.8"/><circle cx="6.5" cy="14" r="1.8"/></symbol>
   <!-- live url (broadcast) -->
   <symbol id="i-live" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="1.6" fill="currentColor"/><path d="M6.6 13.4a4.8 4.8 0 010-6.8M13.4 6.6a4.8 4.8 0 010 6.8M4.2 15.8a8.2 8.2 0 010-11.6M15.8 4.2a8.2 8.2 0 010 11.6"/></symbol>
   <!-- file explorer -->

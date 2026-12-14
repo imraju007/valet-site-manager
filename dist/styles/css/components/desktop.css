@@ -1,0 +1,1233 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   DESKTOP — the window, its chrome and the restyled components.
+   Loaded last. Layout:
+
+     ┌ sidebar ┬ toolbar ─────────────────────────────┐
+     │         ├ content (one .panel at a time) ──────┤
+     │         │                                      │
+     └─────────┴──────────────────────────────────────┘
+     status bar / activity log (fixed, full width)
+
+   Calm surfaces: chrome = --shell, content = --bg, raised = --sur.
+   Glass (blur) only on floating layers: menus, ⌘K palette, sheets.
+   Window rules are scoped to body:has(.win) so the setup page (which
+   loads the same stylesheets) keeps its own layout.
+═══════════════════════════════════════════════════════════════════════ */
+
+/* tokens still read by setup.css / older components */
+:root {
+    --glass: color-mix(in oklab, var(--sur) 88%, transparent);
+    --glass-strong: var(--sur);
+    --glass-shell: var(--shell);
+    --glass-bd: var(--bd);
+    --glass-hi: transparent;
+    --glass-blur: none;
+}
+
+/* ─── Page ─────────────────────────────────────────────────────────── */
+body:has(.win) {
+    height: 100vh;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--txt);
+    font-size: 13px;
+    -webkit-font-smoothing: antialiased;
+}
+
+body::before { display: none }
+
+code {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: .92em;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--sur2);
+}
+
+kbd, .kbd-mod {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 5px;
+    font: 500 10.5px 'JetBrains Mono', monospace;
+    color: var(--txtm);
+    background: var(--sur2);
+    box-shadow: inset 0 0 0 1px var(--bd);
+}
+
+:focus-visible { outline: 2px solid color-mix(in oklab, var(--cyan) 70%, transparent); outline-offset: 1px }
+/* these draw their own focus/selection */
+.fx-tree:focus-visible, .sites-list .sc:focus-visible, .sites-grid .sc:focus-visible, .CodeMirror *:focus-visible, .cmdk input:focus-visible { outline: none }
+
+/* background art: off unless Settings → Appearance turns it on */
+.bg-art {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 0;
+    pointer-events: none;
+}
+body:has(.win) .bg-art { display: none }
+html.has-art body:has(.win) .bg-art { display: block; opacity: .5 }
+.bg-art .f-c { fill: var(--cyan) }
+.bg-art .f-v { fill: var(--vio) }
+.bg-art .f-g { fill: var(--grn) }
+.bg-art .s-c { stop-color: var(--cyan) }
+.bg-art .s-v { stop-color: var(--vio) }
+.bg-art .s-g { stop-color: var(--grn) }
+.bg-art .bg-blobs    { opacity: .42 }
+.bg-art .bg-ribbons  { opacity: .7 }
+.bg-art .bg-contours { stroke: var(--cyan); stroke-width: 1.4; opacity: .5 }
+.bg-art .bg-grid     { stroke: rgba(255, 255, 255, .05); stroke-width: 1 }
+.bg-art .bg-specks   { opacity: .35 }
+[data-theme="light"] .bg-art .bg-blobs    { opacity: .38 }
+[data-theme="light"] .bg-art .bg-ribbons  { opacity: .55 }
+[data-theme="light"] .bg-art .bg-contours { opacity: .35 }
+[data-theme="light"] .bg-art .bg-grid     { stroke: rgba(20, 22, 20, .06) }
+/* with art on, the content area turns translucent so it shows through */
+html.has-art .win .app { background: color-mix(in oklab, var(--bg) 78%, transparent) }
+
+/* ─── Window ───────────────────────────────────────────────────────── */
+.shell.win {
+    position: fixed;
+    inset: 0 0 var(--sb) 0;
+    z-index: 1;
+    margin: 0;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: var(--side) minmax(0, 1fr);
+    grid-template-rows: var(--tb) minmax(0, 1fr);
+    grid-template-areas:
+        "side tbar"
+        "side app";
+    border-radius: 0;
+    box-shadow: none;
+    transition: grid-template-columns .22s cubic-bezier(.4, 0, .2, 1);
+}
+
+html.side-collapsed .shell.win { grid-template-columns: 0 minmax(0, 1fr) }
+
+.win .app {
+    grid-area: app;
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: var(--bg);
+}
+
+.win .panel {
+    height: 100%;
+    overflow-y: auto;
+    padding: 20px 28px 48px;
+    transition: none;
+}
+
+.win .panel.hidden { display: none }
+
+.win .panel::-webkit-scrollbar { width: 10px }
+.win .panel::-webkit-scrollbar-thumb { background: var(--sur3); border-radius: 5px; border: 3px solid var(--bg) }
+.win .panel::-webkit-scrollbar-track { background: transparent }
+
+/* ─── Sidebar ──────────────────────────────────────────────────────── */
+.side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    overflow: hidden;
+    background: var(--shell);
+    border-right: 1px solid var(--bd);
+}
+
+html.side-collapsed .side { border-right: 0 }
+
+.side-top {
+    display: flex;
+    align-items: center;
+    height: var(--tb);
+    padding: 0 14px;
+    flex-shrink: 0;
+}
+
+.side-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--txtb);
+    text-decoration: none;
+    white-space: nowrap;
+}
+
+.side-mark {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    font-weight: 700;
+    font-size: 13px;
+    color: var(--ink-txt);
+    background: var(--ink);
+}
+
+.side-name { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em }
+
+.side-nav {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 8px 12px;
+}
+
+.sb-sec + .sb-sec { margin-top: 14px }
+
+.sb-hdr {
+    padding: 6px 10px 4px;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--txtm);
+}
+
+.side .sb-item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 30px;
+    padding: 0 10px;
+    margin: 1px 0;
+    border: 0;
+    border-radius: 7px;
+    font: 500 13px 'Space Grotesk', system-ui, sans-serif;
+    color: var(--txt);
+    background: transparent;
+    text-align: left;
+    white-space: nowrap;
+    cursor: default;
+    transition: background .1s, color .1s;
+}
+
+.side .sb-item svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--txtm) }
+.side .sb-item:hover { background: var(--row-hover); color: var(--txts) }
+.side .sb-item.active { background: var(--row-sel); color: var(--txtb) }
+.side .sb-item.active svg { color: var(--cyan) }
+/* the site filter only shows as selected while the Sites list is on screen */
+.side:not([data-tab="sites"]) .type-tab.active { background: transparent; color: var(--txt) }
+.side:not([data-tab="sites"]) .type-tab.active svg { color: var(--txtm) }
+.side[data-tab="site"] .type-tab.active { background: var(--row-hover); color: var(--txts) }
+.side .sb-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+
+.side .sb-count {
+    position: static;
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    font: 500 11px 'JetBrains Mono', monospace;
+    color: var(--txtm);
+    background: none;
+    box-shadow: none;
+    transform: none;
+}
+
+.side .sb-count[data-zero] { visibility: hidden }
+.side .sb-item[data-type="live"] .sb-count:not([data-zero]) { color: var(--grn) }
+
+.side-foot {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 8px;
+    border-top: 1px solid var(--bd);
+    flex-shrink: 0;
+}
+
+.side-foot .sb-item { flex: 1; margin: 0 }
+
+.sb-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    color: var(--txtm);
+    flex-shrink: 0;
+}
+
+.sb-icon:hover { background: var(--row-hover); color: var(--txtb) }
+.sb-icon svg { width: 15px; height: 15px }
+
+/* ─── Toolbar ──────────────────────────────────────────────────────── */
+.tbar {
+    grid-area: tbar;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 0 14px 0 10px;
+    background: var(--shell);
+    border-bottom: 1px solid var(--bd);
+}
+
+.tb-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    color: var(--txt);
+    flex-shrink: 0;
+}
+
+.tb-icon:hover { background: var(--row-hover); color: var(--txtb) }
+.tb-icon svg { width: 16px; height: 16px }
+.tb-icon[hidden] { display: none }
+
+.tbar-title { min-width: 0; flex: 0 1 auto; padding-left: 2px }
+
+.tbar-title h1 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    color: var(--txtb);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tbar-title p {
+    margin: 0;
+    font-size: 11px;
+    color: var(--txtm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.tbar-cmd {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 1 340px;
+    min-width: 150px;
+    height: 32px;
+    margin: 0 auto;
+    padding: 0 6px 0 11px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    color: var(--txtm);
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--bd);
+    transition: box-shadow .12s, color .12s;
+}
+
+.tbar-cmd:hover { color: var(--txt); box-shadow: inset 0 0 0 1px var(--bd2) }
+.tbar-cmd svg { width: 14px; height: 14px; flex-shrink: 0 }
+.tbar-cmd span { flex: 1; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+.tbar-r { display: flex; align-items: center; gap: 8px; flex-shrink: 0 }
+
+.tb-filter {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 170px;
+    height: 30px;
+    padding: 0 6px 0 9px;
+    border-radius: 7px;
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--bd);
+}
+
+.tb-filter:focus-within { box-shadow: inset 0 0 0 1px var(--cyan), 0 0 0 3px var(--cyand) }
+.tb-filter svg { width: 13px; height: 13px; color: var(--txtm); flex-shrink: 0 }
+.tb-filter input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 0; font-size: 12.5px; color: var(--txtb); background: none }
+.tb-filter input::placeholder { color: var(--txtm) }
+.tb-filter input:focus + kbd { display: none }
+
+.view-toggle {
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--bd);
+}
+
+.view-toggle .vt-btn {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 26px;
+    border-radius: 6px;
+    color: var(--txtm);
+    background: none;
+    box-shadow: none;
+}
+
+.view-toggle .vt-btn svg { width: 14px; height: 14px }
+.view-toggle .vt-btn:hover { color: var(--txtb) }
+.view-toggle .vt-btn.active { color: var(--txtb); background: var(--sur3) }
+[data-theme="light"] .view-toggle .vt-btn.active { background: var(--sur); box-shadow: var(--shadow), inset 0 0 0 1px var(--bd) }
+
+/* ─── Buttons ──────────────────────────────────────────────────────── */
+.pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 12px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-txt);
+    background: var(--ink);
+    box-shadow: none;
+    white-space: nowrap;
+    transition: opacity .12s;
+}
+
+.pill:hover { opacity: .88 }
+.pill svg { width: 13px; height: 13px; flex-shrink: 0 }
+.pill-wide { width: 100%; height: 38px }
+
+.btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--txts);
+    border: 1px solid var(--bd);
+    background: var(--sur);
+}
+
+.btn:hover { background: var(--sur2); border-color: var(--bd2); color: var(--txtb) }
+.btn svg { width: 13px; height: 13px }
+
+.btn-c,
+[data-theme="dark"] .btn-c {
+    color: var(--ink-txt);
+    background: var(--ink);
+    border-color: transparent;
+    font-weight: 600;
+}
+
+.btn-c:hover,
+[data-theme="dark"] .btn-c:hover {
+    color: var(--ink-txt);
+    background: var(--ink);
+    border-color: transparent;
+    opacity: .88;
+    box-shadow: none;
+    filter: none;
+    transform: none;
+}
+
+.btn-g { color: var(--grn) }
+.btn-r { color: var(--red) }
+
+.tb-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 11px;
+    border-radius: 7px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--txts);
+    background: var(--sur);
+    border: 1px solid var(--bd);
+    text-decoration: none;
+}
+
+.tb-btn:hover { background: var(--sur2); color: var(--txtb) }
+.tb-btn svg { width: 13px; height: 13px }
+
+/* ─── Floating layers: the only glass ──────────────────────────────── */
+.sc-menu,
+.open-menu,
+.ide-menu,
+.php-picker,
+.tb-menu,
+.task-tip {
+    border-radius: 10px !important;
+    border: 1px solid var(--float-bd) !important;
+    background: var(--float) !important;
+    box-shadow: var(--float-shadow) !important;
+    -webkit-backdrop-filter: blur(20px) saturate(170%);
+    backdrop-filter: blur(20px) saturate(170%);
+    padding: 5px !important;
+}
+
+.sc-menu-item,
+.om-item,
+.ide-item,
+.php-picker-item,
+.tb-menu-item {
+    border-radius: 6px !important;
+    font-size: 12.5px;
+}
+
+.sc-menu-item:hover,
+.om-item:hover,
+.ide-item:hover,
+.php-picker-item:hover { background: var(--cyand) !important; color: var(--txtb) !important }
+
+.sc-menu-hdr { font-size: 10.5px }
+
+/* ─── Sites panel ──────────────────────────────────────────────────── */
+#panel-sites { padding-top: 0 }
+.sl-count { display: none }
+.sl-empty { padding: 40px 0; text-align: center; color: var(--txtm) }
+
+.site-hidden { display: none !important }
+
+.sc-accent, .sc-note-preview { display: none }
+
+/* star */
+.sc-star, .sv-star {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    color: var(--txtm);
+    opacity: 0;
+    flex-shrink: 0;
+    transition: opacity .1s, color .1s;
+}
+
+.sc-star svg, .sv-star svg { width: 13px; height: 13px }
+.sc:hover .sc-star, .sc:focus-within .sc-star, .sc.is-sel .sc-star, .sv-star { opacity: 1 }
+.sc-star:hover, .sv-star:hover { color: var(--amb) }
+.sc-star.on, .sv-star.on { opacity: 1; color: var(--amb) }
+
+/* badges */
+.sc-type-badge,
+.sc-php-badge,
+.sc-ssl-badge,
+.sc-debug-badge,
+.sc-note-badge,
+.sc-live-badge,
+.sv-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 18px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 5px;
+    font: 600 10px 'JetBrains Mono', monospace;
+    letter-spacing: 0;
+    color: var(--txt);
+    background: var(--sur2);
+    box-shadow: none;
+}
+
+.sc-ssl-badge, .sc-debug-badge, .sc-note-badge { padding: 0 5px }
+.sc-ssl-badge { color: var(--grn); background: var(--grnd) }
+.sc-debug-badge { color: var(--amb); background: var(--ambd) }
+.sc-php-badge { cursor: pointer }
+.sc-php-badge:hover { color: var(--txtb); background: var(--sur3) }
+.sc-live-badge { display: none; color: var(--grn); background: var(--grnd) }
+.sc.is-live .sc-live-badge { display: inline-flex }
+.sc-live-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse-dot 1.6s ease infinite }
+.sc-type-badge { display: none }        /* the sidebar + groups already say WP / Static */
+
+/* status dot */
+.sc-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    background: var(--grn);
+    box-shadow: none;
+    animation: none;
+}
+
+/* ── List view (default) ── */
+.sites-list,
+.sl-head {
+    --cols: minmax(250px, 1.7fr) 84px minmax(140px, 1.2fr) 72px minmax(110px, 1fr) 100px 170px;
+}
+
+.sl-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    display: grid;
+    grid-template-columns: var(--cols);
+    align-items: center;
+    gap: 0 12px;
+    height: 34px;
+    margin: 0 -28px;
+    padding: 0 28px 0 40px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--bd);
+}
+
+.sl-h {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: .02em;
+    color: var(--txtm);
+    background: none;
+    border: 0;
+    padding: 0;
+    text-align: left;
+    white-space: nowrap;
+}
+
+.sl-h-php { display: none }
+button.sl-h:hover { color: var(--txtb) }
+.sl-h svg { width: 10px; height: 10px; opacity: 0 }
+.sl-h.sorted svg { opacity: 1 }
+.sl-h.sorted.desc svg { transform: rotate(180deg) }
+
+#panel-sites:has(.sites-grid) .sl-head { display: none }
+
+.sites-list {
+    display: block;
+    margin: 0 -28px;
+}
+
+.sites-list .site-group-hdr {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    margin: 0;
+    padding: 0 28px 0 40px;
+    border: 0;
+    border-bottom: 1px solid var(--bd);
+    background: var(--shell);
+    font-size: 11px;
+}
+
+.site-group-label { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--txtm) }
+.site-group-count { font: 500 11px 'JetBrains Mono', monospace; color: var(--txtm); background: none; border: 0; padding: 0 }
+
+.sites-list .sc {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--cols);
+    align-items: center;
+    gap: 0 12px;
+    min-height: 52px;
+    margin: 0;
+    padding: 6px 28px 6px 24px;
+    border: 0;
+    border-bottom: 1px solid var(--bd);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    cursor: default;
+    outline: none;
+    transition: background .08s;
+}
+
+.sites-list .sc::before,
+.sites-list .sc::after { display: none !important }
+.sites-list .sc:hover { background: var(--row-hover) }
+.sites-list .sc.is-sel { background: var(--row-sel) }
+.sites-list .sc:focus-visible { box-shadow: inset 2px 0 0 var(--cyan) }
+
+/* col 1: name + badges / url */
+.sites-list .sc-top {
+    grid-column: 1;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "name badges" "url url";
+    align-items: center;
+    gap: 2px 8px;
+    min-width: 0;
+    padding: 0;
+}
+
+.sites-list .sc-top-name { grid-area: name; display: flex; align-items: center; gap: 9px; min-width: 0 }
+.sites-list .sc-name { font-size: 13px; font-weight: 600; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
+.sites-list .sc-top-badges { grid-area: badges; display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden }
+.sites-list .sc-url { grid-area: url; padding-left: 16px; font: 400 11.5px 'JetBrains Mono', monospace; color: var(--txtm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
+
+.sites-list .sc-path-row { display: none }
+
+/* cols 2–6: the meta cells become grid items */
+.sites-list .sc-meta { display: contents }
+
+.sites-list .sc-mc {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    padding: 0;
+    box-shadow: none !important;
+    background: none;
+    text-align: left;
+    align-items: flex-start;
+}
+
+.sites-list .sc-mc:nth-child(1) { grid-column: 2 }
+.sites-list .sc-mc-db           { grid-column: 3; max-width: none }
+.sites-list .sc-mc:nth-child(3) { grid-column: 4 }
+.sites-list .js-meta-theme      { grid-column: 5 }
+.sites-list .sc-mc-act          { grid-column: 6 }
+
+.sites-list .sc-mc-l { display: none }
+.sites-list .sc-mc-db .sc-mc-l { display: flex; font-size: 11px; color: var(--txtm); text-transform: none; letter-spacing: 0; justify-content: flex-start }
+.sites-list .sc-mc-db .sc-mc-l svg { display: none }
+.sites-list .sc-mc-v { font-size: 12.5px; font-weight: 500; color: var(--txts); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left }
+.sites-list .sc-mc-v.is-loading { color: var(--txtm) }
+.sites-list .sc-mc-v.is-recent { color: var(--grn) }
+.sites-list .sc-mc-v.is-stale { color: var(--txtm) }
+.sites-list .sc-mc-v.is-off { color: var(--txtm) }
+.sites-list .sc-mc-lt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100% }
+
+/* col 7: actions — Open · Admin on hover, ⋯ always */
+.sites-list .sc-actions {
+    grid-column: 7;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.sites-list .sc-sec { display: none }
+.sites-list .sc-actions > * { flex-shrink: 0 }
+.sites-list .sc-actions > :not(.sc-dots-wrap) { opacity: 0; transition: opacity .08s }
+.sites-list .sc:hover .sc-actions > *,
+.sites-list .sc:focus-within .sc-actions > *,
+.sites-list .sc.is-sel .sc-actions > * { opacity: 1 }
+
+.sites-list .sc-actions .btn,
+.sites-grid .sc-actions .btn {
+    height: 26px;
+    padding: 0 9px;
+    border-radius: 6px;
+    font-size: 12px;
+    background: var(--sur);
+    border: 1px solid var(--bd);
+    box-shadow: none;
+}
+
+.sites-list .sc-actions .btn:hover,
+.sites-grid .sc-actions .btn:hover { background: var(--sur2); color: var(--txtb) }
+/* list rows always label their two buttons (Open · Admin), whatever the
+   Settings button style — two words are clearer than two icons */
+body .sites-list .sc-actions .btn .btn-lbl { display: inline; position: static; padding: 0; border: 0; background: none; box-shadow: none; font-size: 12px; color: inherit; animation: none }
+body .sites-list .sc-actions .btn .btn-lbl::after { display: none }
+.sites-list .sc-actions .btn-c,
+.sites-grid .sc-actions .btn-c { color: var(--txts); background: var(--sur); border: 1px solid var(--bd) }
+.sites-list .sc-actions .btn-c:hover,
+.sites-grid .sc-actions .btn-c:hover { background: var(--sur2); color: var(--txtb); opacity: 1 }
+.sites-grid .btn-lbl { display: inline }
+.sites-list .sc-dots, .sites-grid .sc-dots { width: 26px; padding: 0; justify-content: center; border-color: transparent; background: transparent }
+.sites-list .sc-dots:hover, .sites-grid .sc-dots:hover { background: var(--sur2) }
+
+/* ── Card view ── */
+.sites-grid {
+    display: block;
+}
+
+.sites-grid .site-group {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 12px;
+    margin-bottom: 22px;
+}
+
+.sites-grid .site-group-hdr {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+}
+
+.sites-grid .sc {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+    padding: 14px;
+    border: 1px solid var(--bd);
+    border-radius: 12px;
+    background: var(--sur);
+    box-shadow: var(--shadow);
+    cursor: default;
+    outline: none;
+    transition: border-color .1s, box-shadow .1s;
+}
+
+.sites-grid .sc::before,
+.sites-grid .sc::after { display: none !important }
+.sites-grid .sc:hover { border-color: var(--bd2) }
+.sites-grid .sc.is-sel { border-color: color-mix(in oklab, var(--cyan) 60%, transparent); box-shadow: 0 0 0 3px var(--cyand) }
+
+.sites-grid .sc-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name badges" "url url"; gap: 4px 8px; padding: 0 }
+.sites-grid .sc-top-name { grid-area: name; display: flex; align-items: center; gap: 8px; min-width: 0 }
+.sites-grid .sc-name { font-size: 14px; font-weight: 600; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
+.sites-grid .sc-top-badges { grid-area: badges; display: flex; gap: 4px }
+.sites-grid .sc-url { grid-area: url; padding: 0 0 0 15px; font: 400 11.5px 'JetBrains Mono', monospace; color: var(--txtm); text-shadow: none }
+.sites-grid .sc-path-row { display: none }
+
+.sites-grid .sc-meta {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+    gap: 1px;
+    margin: 0;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--bd);
+    box-shadow: none;
+}
+
+.sites-grid .sc-mc {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 7px 8px;
+    min-width: 0;
+    background: var(--sur);
+    box-shadow: none !important;
+    text-align: left;
+    align-items: flex-start;
+}
+
+.sites-grid .sc-mc-db { max-width: none }
+.sites-grid .sc-mc-l { display: flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--txtm); max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.sites-grid .sc-mc-l svg { width: 10px; height: 10px; flex-shrink: 0 }
+.sites-grid .sc-mc-n { margin-left: 2px; font-weight: 500 }
+.sites-grid .sc-mc-v { font-size: 12.5px; font-weight: 600; color: var(--txts); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.sites-grid .sc-mc-v.is-loading, .sites-grid .sc-mc-v.is-off { color: var(--txtm) }
+.sites-grid .sc-mc-v.is-recent { color: var(--grn) }
+.sites-grid .sc-mc-lt { overflow: hidden; text-overflow: ellipsis }
+
+.sites-grid .sc-actions { display: flex; align-items: center; gap: 4px; padding: 0; margin-top: auto; border: 0; background: none }
+.sites-grid .sc-sec { display: flex; gap: 4px; margin-left: auto }
+.sites-grid .sc-sec .btn { width: 26px; padding: 0; justify-content: center }
+.sites-grid .sc-sec .btn-lbl { display: none }
+
+/* archived cards (Archive panel) */
+.sc-archived .js-site-open, .sc-archived + .sc-menu-div { display: none }
+#panel-archive .sc { cursor: default }
+
+/* ─── Site page ────────────────────────────────────────────────────── */
+.win .panel.sv {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+}
+
+.win .panel.sv.hidden { display: none }
+
+.sv-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "id acts" "url acts";
+    align-items: center;
+    gap: 2px 16px;
+    padding: 18px 28px 12px;
+    flex-shrink: 0;
+}
+
+.sv-id { grid-area: id; display: flex; align-items: center; gap: 10px; min-width: 0 }
+.sv-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--grn); flex-shrink: 0 }
+.sv-name { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.sv-badges { display: flex; gap: 5px; flex-wrap: wrap }
+.sv-badge.ok { color: var(--grn); background: var(--grnd) }
+.sv-badge.warn { color: var(--amb); background: var(--ambd) }
+.sv-badge.live { color: var(--grn); background: var(--grnd) }
+.sv-url { grid-area: url; padding-left: 19px; font: 400 12px 'JetBrains Mono', monospace; color: var(--txtm); text-decoration: none; justify-self: start }
+.sv-url:hover { color: var(--cyan); text-decoration: underline }
+.sv-acts { grid-area: acts; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end }
+.sv-acts .btn { height: 30px }
+.sv-acts .ide-wrap, .sv-acts .open-wrap { position: relative }
+
+.sv-tabs {
+    display: flex;
+    gap: 2px;
+    padding: 0 22px;
+    border-bottom: 1px solid var(--bd);
+    flex-shrink: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.sv-tab {
+    position: relative;
+    height: 36px;
+    padding: 0 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--txt);
+    white-space: nowrap;
+    border-radius: 6px 6px 0 0;
+}
+
+.sv-tab:hover { color: var(--txtb) }
+.sv-tab.active { color: var(--txtb) }
+.sv-tab.active::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; border-radius: 2px; background: var(--cyan) }
+.sv-tab[hidden] { display: none }
+.sv-tab .sv-tab-dot { display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--grn); vertical-align: 1px }
+
+.sv-body { position: relative; flex: 1; min-height: 0 }
+
+.sv-pane { position: absolute; inset: 0; display: none; overflow-y: auto; padding: 22px 28px 48px }
+.sv-pane.active { display: block }
+.sv-pane-fill { padding: 12px }
+.sv-pane-fill.active { display: flex; flex-direction: column }
+
+/* sections + fact grid */
+.sv-sec { max-width: 1100px }
+.sv-sec + .sv-sec { margin-top: 26px }
+.sv-sec-h { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--txtm) }
+.sv-sec-h .sv-sec-r { margin-left: auto; display: flex; gap: 6px; text-transform: none; letter-spacing: 0 }
+
+.sv-facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 1px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--bd);
+    box-shadow: 0 0 0 1px var(--bd);
+}
+
+.sv-fact { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; min-width: 0; background: var(--sur) }
+.sv-fact-l { font-size: 11px; color: var(--txtm) }
+.sv-fact-v { font-size: 13.5px; font-weight: 600; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.sv-fact-v.mono { font: 500 12px 'JetBrains Mono', monospace }
+.sv-fact-v.muted { color: var(--txtm); font-weight: 500 }
+.sv-fact-v:has(.btn) { display: flex; align-items: center; gap: 6px }
+.sv-fact-tx { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.sv-fact-v .btn { flex-shrink: 0; height: 22px; padding: 0 7px; font-size: 11px }
+.sv-fact-v a { color: inherit; text-decoration: none }
+.sv-fact-v a:hover { color: var(--cyan) }
+
+.sv-card { border: 1px solid var(--bd); border-radius: 10px; background: var(--sur); overflow: hidden }
+.sv-row { display: flex; align-items: center; gap: 14px; padding: 12px 14px; min-height: 52px }
+.sv-row + .sv-row { border-top: 1px solid var(--bd) }
+.sv-row-t { flex: 1; min-width: 0 }
+.sv-row-t b { display: block; font-size: 13px; font-weight: 600; color: var(--txtb) }
+.sv-row-t span { display: block; margin-top: 2px; font-size: 12px; color: var(--txtm); line-height: 1.45 }
+.sv-row-v { font: 500 12px 'JetBrains Mono', monospace; color: var(--txts) }
+.sv-row .btn { flex-shrink: 0 }
+.sv-row.danger b { color: var(--red) }
+
+.sv-note {
+    width: 100%;
+    min-height: 90px;
+    padding: 12px 14px;
+    border: 1px solid var(--bd);
+    border-radius: 10px;
+    font: 13px/1.55 'Space Grotesk', system-ui, sans-serif;
+    color: var(--txts);
+    background: var(--sur);
+    resize: vertical;
+    outline: none;
+}
+
+.sv-note:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px var(--cyand) }
+.sv-empty { padding: 26px; text-align: center; font-size: 12.5px; color: var(--txtm) }
+
+/* switch (toggle) */
+.sv-sw { position: relative; width: 34px; height: 20px; flex-shrink: 0 }
+.sv-sw input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer }
+.sv-sw span { position: absolute; inset: 0; border-radius: 10px; background: var(--sur3); transition: background .15s; pointer-events: none }
+.sv-sw span::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); transition: transform .15s }
+.sv-sw input:checked + span { background: var(--cyan) }
+.sv-sw input:checked + span::after { transform: translateX(14px) }
+.sv-sw input:disabled + span { opacity: .5 }
+
+/* logs */
+.sv-log-bar { display: flex; align-items: center; gap: 10px; padding: 2px 4px 10px; flex-shrink: 0 }
+.sv-log-bar .sv-log-meta { margin-right: auto; font-size: 12px; color: var(--txtm) }
+.sv-log {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 10px;
+    font: 11.5px/1.6 'JetBrains Mono', monospace;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: #d6d7db;
+    background: #0b0c0e;
+    box-shadow: inset 0 0 0 1px var(--bd);
+}
+
+.sv-log .ll-err { color: #ff8f87 }
+.sv-log .ll-warn { color: #f5c46b }
+.sv-log .ll-note { color: #8d9097 }
+
+/* tasks */
+.sv-task { display: flex; align-items: center; gap: 10px; padding: 10px 14px }
+.sv-task + .sv-task { border-top: 1px solid var(--bd) }
+.sv-task-t { flex: 1; min-width: 0; font-size: 13px; color: var(--txts) }
+.sv-task.done .sv-task-t { color: var(--txtm); text-decoration: line-through }
+.sv-task-p { font: 600 10px 'JetBrains Mono', monospace; padding: 2px 6px; border-radius: 5px; background: var(--sur2); color: var(--txt) }
+.sv-task-p.high { color: var(--red); background: var(--redd) }
+.sv-task-p.medium { color: var(--amb); background: var(--ambd) }
+.sv-task-add { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--bd) }
+.sv-input {
+    flex: 1;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--bd);
+    border-radius: 7px;
+    font-size: 12.5px;
+    color: var(--txtb);
+    background: var(--bg);
+    outline: none;
+}
+
+.sv-input:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px var(--cyand) }
+
+/* live tab reuses live-url.css; give it the page width */
+.sv-pane[data-pane="live"] .sv-live { max-width: 620px }
+.sv-live .mfoot { display: flex; gap: 8px; justify-content: flex-end; padding: 14px 0 0; border: 0; background: none }
+
+/* ─── Files + Terminal embedded in the site page ───────────────────── */
+.fx.fx-embedded {
+    position: relative;
+    inset: auto;
+    flex: 1;
+    min-height: 0;
+    z-index: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    opacity: 1;
+    visibility: visible;
+    transform: none;
+    transition: none;
+}
+
+.fx.fx-embedded .fx-title,
+.fx.fx-embedded .fx-site-wrap,
+.fx.fx-embedded .fx-close,
+.fx.fx-embedded #fx-term { display: none }
+.fx.fx-embedded .fx-hdr { position: absolute; top: 6px; right: 8px; z-index: 5; padding: 0 }
+.fx.fx-embedded .fx-find-btn { flex: 0 0 auto; height: 28px; margin: 0; background: var(--sur) }
+.fx.fx-embedded .fx-find-btn span { display: none }
+.fx.fx-embedded .fx-body { --fx-side: 270px; gap: 0; border: 1px solid var(--bd); border-radius: 10px; overflow: hidden }
+.fx.fx-embedded .fx-side { border-radius: 0; background: var(--shell); box-shadow: none; border-right: 1px solid var(--bd) }
+.fx.fx-embedded .fx-main { border-radius: 0; box-shadow: none }
+.fx.fx-embedded .fx-tabs { padding-right: 120px }
+body.fx-open:has(.fx-embedded) { overflow: hidden }
+
+.tp.tp-embedded {
+    position: relative;
+    inset: auto;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    width: auto;
+    flex: 1;
+    min-height: 0;
+    z-index: auto;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    transform: none;
+    opacity: 1;
+    visibility: visible;
+    transition: none;
+}
+
+.tp.tp-embedded .tp-close,
+.tp.tp-embedded .tp-site { visibility: hidden }
+.tp.tp-embedded .tp-hdr { padding: 0 2px }
+body.tp-open .shell.win { margin-right: 0 }
+
+/* ─── Status bar (the activity log, docked) ────────────────────────── */
+.act-log {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--sb);
+    border: 0;
+    border-top: 1px solid var(--bd);
+    border-radius: 0;
+    background: var(--shell);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    z-index: 900;
+}
+
+.act-log { --al-bar: var(--sb) }
+.act-log.open { height: min(340px, 55vh); border-radius: 0; box-shadow: 0 -18px 40px -24px rgba(0, 0, 0, .5) }
+.act-log-hdr { height: var(--sb); padding: 0 8px 0 14px }
+.act-log-title { font-size: 10.5px }
+.act-log-last { font-size: 11.5px }
+.act-log-body { margin: 0 10px 10px; border-radius: 8px }
+body.al-open .win .panel:not(.hidden) { padding-bottom: 48px }
+
+.sbar-svc { display: flex; align-items: center; gap: 12px; margin-right: 8px; font-size: 11px; color: var(--txtm); white-space: nowrap }
+.sbar-svc span { display: inline-flex; align-items: center; gap: 5px }
+.sbar-svc i { width: 6px; height: 6px; border-radius: 50%; background: var(--txtm) }
+.sbar-svc .up i { background: var(--grn) }
+.sbar-svc .down { color: var(--red) }
+.sbar-svc .down i { background: var(--red) }
+.sbar-svc .live { color: var(--grn) }
+.sbar-svc .live i { background: var(--grn); animation: pulse-dot 1.6s ease infinite }
+.act-log.open .sbar-svc { display: none }
+
+/* toasts sit above the status bar */
+#toasts { bottom: calc(var(--sb) + 14px) }
+.toast { border-radius: 9px; background: var(--float); border: 1px solid var(--float-bd); box-shadow: var(--float-shadow); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px) }
+
+/* ─── ⌘K command palette ───────────────────────────────────────────── */
+.cmdk {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: none;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 12vh;
+    background: rgba(0, 0, 0, .28);
+}
+
+[data-theme="light"] .cmdk { background: rgba(30, 32, 28, .14) }
+.cmdk.open { display: flex }
+
+.cmdk-box {
+    width: min(620px, calc(100vw - 32px));
+    max-height: 70vh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 14px;
+    border: 1px solid var(--float-bd);
+    background: var(--float);
+    box-shadow: var(--float-shadow);
+    -webkit-backdrop-filter: blur(28px) saturate(170%);
+    backdrop-filter: blur(28px) saturate(170%);
+    overflow: hidden;
+    animation: cmdk-in .14s cubic-bezier(.2, .9, .3, 1);
+}
+
+@keyframes cmdk-in {
+    from { opacity: 0; transform: translateY(-6px) scale(.985) }
+    to   { opacity: 1; transform: none }
+}
+
+.cmdk-in { display: flex; align-items: center; gap: 10px; height: 50px; padding: 0 16px; border-bottom: 1px solid var(--bd); flex-shrink: 0 }
+.cmdk-in svg { width: 16px; height: 16px; color: var(--txtm); flex-shrink: 0 }
+.cmdk-in input { flex: 1; border: 0; outline: 0; padding: 0; font-size: 15px; color: var(--txtb); background: none }
+.cmdk-in input::placeholder { color: var(--txtm) }
+.cmdk-scope { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600; color: var(--txtb); background: var(--sur3) }
+
+.cmdk-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px }
+.cmdk-sec { padding: 8px 10px 4px; font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--txtm) }
+
+.cmdk-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--txts);
+    cursor: default;
+}
+
+.cmdk-item svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--txtm) }
+.cmdk-item .cmdk-t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.cmdk-item .cmdk-d { font: 400 11.5px 'JetBrains Mono', monospace; color: var(--txtm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45% }
+.cmdk-item.on { background: var(--row-sel); color: var(--txtb) }
+.cmdk-item.on svg { color: var(--cyan) }
+.cmdk-item mark { background: none; color: var(--cyan); font-weight: 600 }
+.cmdk-none { padding: 22px; text-align: center; font-size: 12.5px; color: var(--txtm) }
+
+.cmdk-foot { display: flex; gap: 14px; height: 32px; align-items: center; padding: 0 14px; border-top: 1px solid var(--bd); font-size: 11px; color: var(--txtm); flex-shrink: 0 }
+.cmdk-foot span { display: inline-flex; align-items: center; gap: 5px }
+
+/* ─── Other panels: calm surfaces ──────────────────────────────────── */
+.win #panel-settings .app-sec,
+.win #panel-settings .gs-card,
+.win #panel-settings .sp-card,
+.win #panel-tasks .kanban-col,
+.win .an-card {
+    border-radius: 12px;
+    border: 1px solid var(--bd);
+    background: var(--sur);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+.win #panel-pma:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; padding: 12px }
+.pma-wrap { flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--bd); background: #fff }
+.pma-frame { display: block; width: 100%; height: 100%; border: 0 }
+.pma-acts { display: flex; gap: 6px }
+.pma-acts[hidden] { display: none }
+.pma-allow p { max-width: 62ch; line-height: 1.6 }
+.pma-allow code { font: 500 11.5px 'JetBrains Mono', monospace; overflow-wrap: anywhere }
+.pma-allow-acts { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; align-items: center }
+#pma-disallow.is-armed { color: var(--red); border-color: color-mix(in oklab, var(--red) 45%, transparent) }
+
+/* modals: a centred sheet */
+.modal { background: rgba(0, 0, 0, .32); -webkit-backdrop-filter: none; backdrop-filter: none }
+[data-theme="light"] .modal { background: rgba(30, 32, 28, .16) }
+.mbox { border-radius: 14px; border: 1px solid var(--float-bd); background: var(--sur); box-shadow: var(--float-shadow) }
+
+.empty-state { margin: 12vh auto 0; max-width: 420px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--txt) }
+
+/* ─── Narrow windows ───────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+    .sites-list, .sl-head { --cols: minmax(220px, 2.4fr) 70px minmax(110px, 1.3fr) 0 0 90px 150px }
+    .sites-list .sc-mc:nth-child(3), .sites-list .js-meta-theme, .sl-h-plug, .sl-h-theme { display: none }
+    .tb-filter { width: 130px }
+}
+
+@media (max-width: 760px) {
+    :root { --side: 248px }
+    .shell.win { grid-template-columns: 0 minmax(0, 1fr) }
+    .side { position: fixed; top: 0; bottom: var(--sb); left: 0; width: var(--side); z-index: 950; transform: translateX(-100%); transition: transform .2s; box-shadow: var(--shadow-lg) }
+    html.side-open .side { transform: none }
+    html.side-collapsed .shell.win { grid-template-columns: 0 minmax(0, 1fr) }
+    .tbar-cmd span, .tbar-cmd kbd, .tbar-title p, .tb-filter, .view-toggle, .pill span { display: none }
+    .tbar-cmd { flex: 0 0 auto; min-width: 0; margin: 0 0 0 auto }
+    .sites-list, .sl-head { --cols: minmax(0, 1fr) 0 0 0 0 0 auto }
+    .sites-list .sc-meta, .sl-head .sl-h:not(.sl-h-name) { display: none }
+    .win .panel { padding: 14px 14px 40px }
+    .sites-list, .sl-head { margin: 0 -14px }
+    .sv-head { grid-template-columns: 1fr; grid-template-areas: "id" "url" "acts"; padding: 14px }
+    .sv-acts { justify-content: flex-start }
+    .sv-pane { padding: 16px 14px 40px }
+    .fx.fx-embedded .fx-body { grid-template-columns: 1fr }
+}

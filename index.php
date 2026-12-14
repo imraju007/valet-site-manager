@@ -60,10 +60,15 @@ $asset = function (string $rel): string {
 <title><?= htmlspecialchars(APP_NAME, ENT_QUOTES, 'UTF-8') ?></title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Doto:wght@600;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <script>
 /* Apply the saved theme before first paint — no dark→light flash. */
 try { document.documentElement.dataset.theme = localStorage.getItem('sh-theme') || 'light'; } catch (e) {}
+/* Calm desktop look by default; background art and a collapsed sidebar are opt-in. */
+try {
+  if (localStorage.getItem('vsm-art') === '1') document.documentElement.classList.add('has-art');
+  if (localStorage.getItem('vsm-side') === '0') document.documentElement.classList.add('side-collapsed');
+} catch (e) {}
 </script>
 <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
 <link rel="shortcut icon" href="assets/favicon.svg">
@@ -80,11 +85,13 @@ foreach ($css_m[1] as $css_rel): ?>
 
 <?php require_once __DIR__ . '/components/svg-sprite.php'; ?>
 <?php require_once __DIR__ . '/components/bg-art.php'; ?>
-<div class="shell">
+<!-- Window: sidebar | toolbar + content | status bar (desktop.css) -->
+<div class="shell win">
   <?php require_once __DIR__ . '/components/header.php'; ?>
 
   <main class="app">
     <?php require_once __DIR__ . '/components/panel-sites.php'; ?>
+    <?php require_once __DIR__ . '/components/site-view.php'; ?>
     <?php require_once __DIR__ . '/components/panel-tasks.php'; ?>
     <?php require_once __DIR__ . '/components/panel-settings.php'; ?>
     <?php require_once __DIR__ . '/components/panel-archive.php'; ?>
@@ -103,6 +110,8 @@ foreach ($css_m[1] as $css_rel): ?>
 
 <script>
 const SITES = <?php echo json_encode($active_entries, JSON_HEX_TAG | JSON_HEX_AMP); ?>;
+// archived sites still open their site page (Files, Terminal … from the Archived cards)
+const SITES_ARCHIVED = <?php echo json_encode($archived_entries, JSON_HEX_TAG | JSON_HEX_AMP); ?>;
 const CSRF_TOKEN = <?php echo json_encode($csrf); ?>;
 </script>
 <?php foreach ([
@@ -119,6 +128,8 @@ const CSRF_TOKEN = <?php echo json_encode($csrf); ?>;
   'dist/styles/js/components/archive.js',
   'dist/styles/js/components/file-explorer.js',
   'dist/styles/js/components/live-url.js',
+  'dist/styles/js/components/site-view.js',
+  'dist/styles/js/components/desktop-shell.js',
 ] as $js): ?>
 <script src="<?= $asset($js) ?>"></script>
 <?php endforeach; ?>

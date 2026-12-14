@@ -1,64 +1,113 @@
-<!-- ── Rail (primary navigation) ──────────────────────────────────────── -->
-<aside class="rail" aria-label="Main navigation">
-  <a class="rail-logo" href="https://github.com/imraju007/valet-site-manager" target="_blank" rel="noreferrer"
-     title="Valet Site Manager — by imraju007">
-    <span class="rail-logo-mark">S</span>
-  </a>
+<?php
+/*
+ * Window chrome: the sidebar (navigation + site filters) and the toolbar
+ * above the content. The sidebar's site items are filters for the Sites
+ * list (class .type-tab, read by sites.js); Starred, Live and Debug are
+ * counted in the browser.
+ */
+$sb_item = static function (string $type, string $icon, string $label, $count = null): string {
+    $c = $count === null ? '' : '<span class="sb-count" data-count="' . $type . '">' . (int)$count . '</span>';
+    return '<button class="sb-item type-tab' . ($type === 'all' ? ' active' : '') . '" data-type="' . $type . '">'
+         . '<svg><use href="#i-' . $icon . '"/></svg><span class="sb-label">' . $label . '</span>' . $c . '</button>';
+};
+?>
+<!-- ── Sidebar ────────────────────────────────────────────────────────── -->
+<aside class="side" id="side" aria-label="Navigation">
+  <div class="side-top">
+    <a class="side-brand" href="https://github.com/imraju007/valet-site-manager" target="_blank" rel="noreferrer" title="Valet Site Manager">
+      <span class="side-mark">S</span>
+      <span class="side-name">Site Manager</span>
+    </a>
+  </div>
 
-  <nav class="rail-nav">
-    <button class="nav-btn active" data-tab="sites" aria-label="Sites">
-      <svg width="18" height="18"><use href="#i-globe"/></svg>
-      <span class="nav-tip">Sites</span>
-      <span class="nav-count" id="nc-sites"><?php echo count($active_entries); ?></span>
-    </button>
-    <button class="nav-btn" data-tab="tasks" aria-label="Tasks">
-      <svg width="18" height="18"><use href="#i-tasks"/></svg>
-      <span class="nav-tip">Tasks</span>
-      <span class="nav-count" id="nc-tasks">0</span>
-    </button>
-    <button class="nav-btn" data-tab="archive" aria-label="Archive">
-      <svg width="18" height="18"><use href="#i-archive"/></svg>
-      <span class="nav-tip">Archive</span>
-      <span class="nav-count" id="nc-archive"><?php echo count($archived_entries); ?></span>
-    </button>
-    <button class="nav-btn" data-tab="pma" aria-label="phpMyAdmin">
-      <svg width="18" height="18"><use href="#i-db"/></svg>
-      <span class="nav-tip">phpMyAdmin</span>
-    </button>
-    <button class="nav-btn" data-tab="settings" aria-label="Settings">
-      <svg width="18" height="18"><use href="#i-gear"/></svg>
-      <span class="nav-tip">Settings</span>
-    </button>
+  <nav class="side-nav">
+    <div class="sb-sec">
+      <div class="sb-hdr">Sites</div>
+      <?= $sb_item('all', 'globe', 'All sites', $stats['all']) ?>
+      <?= $sb_item('starred', 'star', 'Starred', 0) ?>
+      <?= $sb_item('wordpress', 'wp', 'WordPress', $stats['wp']) ?>
+      <?= $sb_item('static', 'doc', 'Static', $stats['static']) ?>
+      <?= $sb_item('live', 'live', 'Live now', 0) ?>
+      <?= $sb_item('https', 'lock', 'HTTPS', $stats['ssl']) ?>
+      <?= $sb_item('debug', 'bug', 'Debug log on', 0) ?>
+    </div>
+
+    <div class="sb-sec">
+      <div class="sb-hdr">Workspace</div>
+      <button class="sb-item nav-btn" data-tab="tasks">
+        <svg><use href="#i-tasks"/></svg><span class="sb-label">Tasks</span>
+        <span class="sb-count nav-count" id="nc-tasks">0</span>
+      </button>
+      <button class="sb-item nav-btn" data-tab="pma">
+        <svg><use href="#i-table"/></svg><span class="sb-label">Databases</span>
+      </button>
+      <button class="sb-item nav-btn" data-tab="archive">
+        <svg><use href="#i-archive"/></svg><span class="sb-label">Archived</span>
+        <span class="sb-count nav-count" id="nc-archive"><?= count($archived_entries) ?></span>
+      </button>
+      <button class="sb-item js-archive-open" type="button">
+        <svg><use href="#i-upload"/></svg><span class="sb-label">Export / Import</span>
+      </button>
+    </div>
   </nav>
 
-  <button class="rail-theme icb" id="theme-btn" title="Toggle theme" aria-label="Toggle theme">
-    <svg width="16" height="16"><use href="#i-moon"/></svg>
-  </button>
+  <div class="side-foot">
+    <button class="sb-item nav-btn" data-tab="settings">
+      <svg><use href="#i-gear"/></svg><span class="sb-label">Settings</span>
+    </button>
+    <button class="sb-icon" id="theme-btn" title="Toggle theme" aria-label="Toggle theme">
+      <svg><use href="#i-moon"/></svg>
+    </button>
+  </div>
+  <!-- count the old rail showed; sites.js still updates it -->
+  <span id="nc-sites" hidden><?= count($active_entries) ?></span>
 </aside>
 
-<!-- ── Top bar ────────────────────────────────────────────────────────── -->
-<header class="hdr">
-  <div class="hdr-title">
-    <h1 id="page-title">Overview</h1>
-    <p id="page-sub"><?php echo count($active_entries); ?> local sites · served by <?php echo htmlspecialchars(ucfirst($platform->valetBin()), ENT_QUOTES, 'UTF-8'); ?></p>
+<!-- ── Toolbar ────────────────────────────────────────────────────────── -->
+<header class="tbar">
+  <button class="tb-icon" id="side-toggle" title="Show / hide sidebar" aria-label="Toggle sidebar">
+    <svg><use href="#i-sidebar"/></svg>
+  </button>
+  <button class="tb-icon" id="sv-back" title="Back to sites (Esc)" aria-label="Back" hidden>
+    <svg><use href="#i-chevl"/></svg>
+  </button>
+
+  <div class="tbar-title">
+    <h1 id="page-title">All sites</h1>
+    <p id="page-sub"><?= count($active_entries) ?> sites · <?= htmlspecialchars(ucfirst($platform->valetBin()), ENT_QUOTES, 'UTF-8') ?></p>
   </div>
-  <div class="hdr-right">
+
+  <button class="tbar-cmd" id="cmd-open" title="Search sites and actions">
+    <svg><use href="#i-search"/></svg><span>Search or jump to…</span><kbd class="kbd-mod" data-mac="⌘K" data-pc="Ctrl K">⌘K</kbd>
+  </button>
+
+  <div class="tbar-r">
+    <div id="search-wrap" class="tb-filter">
+      <svg><use href="#i-filter"/></svg>
+      <input type="text" id="search" placeholder="Filter" autocomplete="off" aria-label="Filter sites">
+      <kbd>/</kbd>
+    </div>
+
+    <div class="view-toggle" id="view-toggle" role="group" aria-label="Layout">
+      <button class="vt-btn" data-view="list" title="List" aria-label="List"><svg><use href="#i-list"/></svg></button>
+      <button class="vt-btn" data-view="grid-3" title="Cards" aria-label="Cards"><svg><use href="#i-grid"/></svg></button>
+    </div>
+
     <div class="pma-acts" id="pma-acts" hidden>
       <button class="tb-btn" id="pma-reload" type="button" title="Reload phpMyAdmin">
-        <svg width="13" height="13"><use href="#i-refresh"/></svg> Reload
+        <svg><use href="#i-refresh"/></svg> Reload
       </button>
       <a class="tb-btn" id="pma-newtab" href="phpmyadmin/" target="_blank" rel="noreferrer" title="Open phpMyAdmin in a new tab">
-        <svg width="13" height="13"><use href="#i-arrow-ur"/></svg> New tab
+        <svg><use href="#i-arrow-ur"/></svg> New tab
       </a>
       <button class="tb-btn" id="pma-disallow" type="button"
               title="Undo &quot;Allow and open&quot;: remove the framing line from the phpMyAdmin config">
-        <svg width="13" height="13"><use href="#i-x"/></svg> <span>Stop showing here</span>
+        <svg><use href="#i-x"/></svg> <span>Stop showing here</span>
       </button>
     </div>
-    <div id="search-wrap" class="tb-search">
-      <span class="tb-search-ic"><svg width="14" height="14"><use href="#i-search"/></svg></span>
-      <input type="text" id="search" placeholder="Search sites" autocomplete="off" aria-label="Search sites">
-      <kbd class="tb-search-kbd">/</kbd>
-    </div>
+
+    <button class="pill" id="create-site-btn" title="Create a new site">
+      <svg><use href="#i-plus"/></svg><span>New site</span>
+    </button>
   </div>
 </header>
