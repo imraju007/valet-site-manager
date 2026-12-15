@@ -78,6 +78,8 @@ class SiteScanner
     {
         if (file_exists($path . '/wp-config.php'))                              return 'wordpress';
         if (file_exists($path . '/index.php') || file_exists($path . '/index.html')) return 'static';
+        // Laravel & co.: Valet serves the public/ folder
+        if (file_exists($path . '/public/index.php') || file_exists($path . '/public/index.html')) return 'static';
         return null;
     }
 

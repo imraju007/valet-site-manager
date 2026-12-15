@@ -378,6 +378,24 @@ html.side-collapsed .side { border-right: 0 }
 .view-toggle .vt-btn.active { color: var(--txtb); background: var(--sur3) }
 [data-theme="light"] .view-toggle .vt-btn.active { background: var(--sur); box-shadow: var(--shadow), inset 0 0 0 1px var(--bd) }
 
+/* 2 · 3 · 4 card columns — shown beside the Cards button in card view */
+.vt-cols { display: none; gap: 2px; margin-left: 2px; padding-left: 4px; border-left: 1px solid var(--bd) }
+.vt-cols.show { display: flex }
+.view-toggle .vt-col {
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 26px;
+    border-radius: 6px;
+    font: 600 11px 'JetBrains Mono', monospace;
+    color: var(--txtm);
+    background: none;
+    box-shadow: none;
+}
+.view-toggle .vt-col:hover { color: var(--txtb) }
+.view-toggle .vt-col.active { color: var(--txtb); background: var(--sur3) }
+[data-theme="light"] .view-toggle .vt-col.active { background: var(--sur); box-shadow: var(--shadow), inset 0 0 0 1px var(--bd) }
+
 /* ─── Buttons ──────────────────────────────────────────────────────── */
 .pill {
     display: inline-flex;
@@ -658,7 +676,7 @@ button.sl-h:hover { color: var(--txtb) }
 }
 
 .sites-list .sc-top-name { grid-area: name; display: flex; align-items: center; gap: 9px; min-width: 0 }
-.sites-list .sc-name { font-size: 13px; font-weight: 600; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
+.sites-list .sc-name { font-size: 16px; font-weight: 900; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
 .sites-list .sc-top-badges { grid-area: badges; display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden }
 .sites-list .sc-url { grid-area: url; padding-left: 16px; font: 400 11.5px 'JetBrains Mono', monospace; color: var(--txtm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
 
@@ -742,8 +760,11 @@ body .sites-list .sc-actions .btn .btn-lbl::after { display: none }
 .sites-list .sc-dots:hover, .sites-grid .sc-dots:hover { background: var(--sur2) }
 
 /* ── Card view ── */
+/* Top gap lives on the grid, not the group header: the headers are hidden
+   whenever a sidebar filter other than All sites is active. */
 .sites-grid {
     display: block;
+    padding-top: 16px;
 }
 
 .sites-grid .site-group {
@@ -753,12 +774,21 @@ body .sites-list .sc-actions .btn .btn-lbl::after { display: none }
     margin-bottom: 22px;
 }
 
+/* Chosen column count (toolbar 2 · 3 · 4); narrow windows cap it below */
+.sites-grid[data-cols="2"] { --gc: 2 }
+.sites-grid[data-cols="3"] { --gc: 3 }
+.sites-grid[data-cols="4"] { --gc: 4 }
+.sites-grid[data-cols] .site-group { grid-template-columns: repeat(var(--gc), minmax(0, 1fr)) }
+
+/* keep the old gap between groups (only after a visible group) */
+.sites-grid .site-group:not(.site-hidden) ~ .site-group { padding-top: 16px } /* padding: margins would collapse */
+
 .sites-grid .site-group-hdr {
     grid-column: 1 / -1;
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 16px 0 0;
+    margin: 0;
     padding: 0;
     border: 0;
     background: none;
@@ -786,7 +816,7 @@ body .sites-list .sc-actions .btn .btn-lbl::after { display: none }
 
 .sites-grid .sc-top { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name badges" "url url"; gap: 4px 8px; padding: 0 }
 .sites-grid .sc-top-name { grid-area: name; display: flex; align-items: center; gap: 8px; min-width: 0 }
-.sites-grid .sc-name { font-size: 14px; font-weight: 600; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
+.sites-grid .sc-name { font-size: 16px; font-weight: 900; color: var(--txtb); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: none }
 .sites-grid .sc-top-badges { grid-area: badges; display: flex; gap: 4px }
 .sites-grid .sc-url { grid-area: url; padding: 0 0 0 15px; font: 400 11.5px 'JetBrains Mono', monospace; color: var(--txtm); text-shadow: none }
 .sites-grid .sc-path-row { display: none }
@@ -1190,8 +1220,8 @@ body.al-open .win .panel:not(.hidden) { padding-bottom: 48px }
     backdrop-filter: none;
 }
 
-.win #panel-pma:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; padding: 12px }
-.pma-wrap { flex: 1; min-height: 0; border-radius: 10px; overflow: hidden; border: 1px solid var(--bd); background: #fff }
+.win #panel-pma:not(.hidden) { display: flex; flex-direction: column; overflow: hidden; padding: 0 }
+.pma-wrap { flex: 1; min-height: 0; border-radius: 0; overflow: hidden; border: 1px solid var(--bd); background: #fff }
 .pma-frame { display: block; width: 100%; height: 100%; border: 0 }
 .pma-acts { display: flex; gap: 6px }
 .pma-acts[hidden] { display: none }
@@ -1208,6 +1238,11 @@ body.al-open .win .panel:not(.hidden) { padding-bottom: 48px }
 .empty-state { margin: 12vh auto 0; max-width: 420px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; color: var(--txt) }
 
 /* ─── Narrow windows ───────────────────────────────────────────────── */
+/* card columns: keep cards readable when the window is small */
+@media (max-width: 1280px) { .sites-grid[data-cols="4"] { --gc: 3 } }
+@media (max-width: 1000px) { .sites-grid[data-cols] { --gc: 2 } }
+@media (max-width: 760px)  { .sites-grid[data-cols] { --gc: 1 } }
+
 @media (max-width: 1100px) {
     .sites-list, .sl-head { --cols: minmax(220px, 2.4fr) 70px minmax(110px, 1.3fr) 0 0 90px 150px }
     .sites-list .sc-mc:nth-child(3), .sites-list .js-meta-theme, .sl-h-plug, .sl-h-theme { display: none }

@@ -90,7 +90,13 @@ $sb_item = static function (string $type, string $icon, string $label, $count = 
 
     <div class="view-toggle" id="view-toggle" role="group" aria-label="Layout">
       <button class="vt-btn" data-view="list" title="List" aria-label="List"><svg><use href="#i-list"/></svg></button>
-      <button class="vt-btn" data-view="grid-3" title="Cards" aria-label="Cards"><svg><use href="#i-grid"/></svg></button>
+      <button class="vt-btn" data-view="grid" title="Cards" aria-label="Cards"><svg><use href="#i-grid"/></svg></button>
+      <!-- card columns: only shown in card view -->
+      <div class="vt-cols" id="vt-cols" role="group" aria-label="Columns">
+        <button class="vt-col" type="button" data-cols="2" title="2 columns" aria-label="2 columns">2</button>
+        <button class="vt-col" type="button" data-cols="3" title="3 columns" aria-label="3 columns">3</button>
+        <button class="vt-col" type="button" data-cols="4" title="4 columns" aria-label="4 columns">4</button>
+      </div>
     </div>
 
     <div class="pma-acts" id="pma-acts" hidden>

@@ -989,7 +989,7 @@ const fx = (() => {
   });
 
   function copyText(t) {
-    navigator.clipboard?.writeText(t).then(() => status(`Copied: ${t}`, 'ok'), () => toast('Could not copy', 'err'));
+    copyToClipboard(t).then(ok => ok ? status(`Copied: ${t}`, 'ok') : toast('Could not copy', 'err'));
   }
 
   // ═════════════════════════════════════════════════════════════════════

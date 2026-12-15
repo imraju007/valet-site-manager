@@ -103,6 +103,12 @@ final class Tunnel
             if ($url === '') {
                 preg_match_all('/(?:ERR|error)[^\n]*/i', $log, $mm);
                 $why = trim((string)end($mm[0])) ?: 'cloudflared stopped before the tunnel was ready.';
+                if (preg_match('/status 429|Too Many Requests/i', $log)) {
+                    // Cloudflare rate-limits account-less quick tunnels
+                    $why = 'Cloudflare is limiting new live links from this network right now. Wait a few minutes and try again.';
+                } elseif (preg_match('/failed to (?:request|provision)|dial tcp|no such host|network is unreachable/i', $log)) {
+                    $why = 'Could not reach Cloudflare. Check the internet connection and try again.';
+                }
             }
             self::cleanup($site, (string)($st['path'] ?? $path));
             return ['error' => $why] + $out;

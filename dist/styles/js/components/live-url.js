@@ -131,7 +131,12 @@ const liveUrl = (() => {
     if (!b) return;
     const a = b.dataset.a;
     if (a === 'copy') {
-      navigator.clipboard?.writeText(b.dataset.v).then(() => toast('Copied'), () => toast('Could not copy', 'err'));
+      if (await copyToClipboard(b.dataset.v || '')) {
+        toast('Copied');
+        const u = b.querySelector('use');
+        u?.setAttribute('href', '#i-check');
+        setTimeout(() => u?.setAttribute('href', '#i-copy'), 1400);
+      } else toast('Could not copy', 'err');
     } else if (a === 'open') {
       window.open($('.live-link', cur.body).href, '_blank', 'noopener');
     } else if (a === 'recheck') {

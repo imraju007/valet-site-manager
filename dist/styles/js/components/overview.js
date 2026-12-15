@@ -36,24 +36,7 @@
    site-manager.test is usually plain http, so fall back to execCommand.
 ═══════════════════════════════════════════════════════ */
 (() => {
-  async function copyText(text) {
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch (e) { /* fall through */ }
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.cssText = 'position:fixed;top:-9999px;opacity:0';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
-    ta.remove();
-    return ok;
-  }
+  const copyText = copyToClipboard; // scripts.js
 
   document.addEventListener('click', async e => {
     const btn = e.target.closest('.js-copy-path');

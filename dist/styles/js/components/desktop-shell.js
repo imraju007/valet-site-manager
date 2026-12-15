@@ -207,7 +207,7 @@ const cmdk = (() => {
     ['Toggle light / dark theme', 'moon', () => $('#theme-btn')?.click()],
     ['Toggle sidebar',       'sidebar',  () => toggleSidebar()],
     ['Show sites as list',   'list',     () => { location.hash = 'sites'; setView('list'); }],
-    ['Show sites as cards',  'grid',     () => { location.hash = 'sites'; setView('grid-3'); }],
+    ['Show sites as cards',  'grid',     () => { location.hash = 'sites'; setView('grid'); }],
     ['Open the activity log', 'doc',     () => $('#act-log-hdr')?.click()],
     ['Run the setup wizard', 'refresh',  () => { location.href = '?setup'; }],
   ];

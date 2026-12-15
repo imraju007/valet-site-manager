@@ -121,28 +121,42 @@ document.addEventListener('keydown', e => {
 /* ═══════════════════════════════════════════════════════
    VIEW MODE
 ═══════════════════════════════════════════════════════ */
-// Views: 'list' (default, dense rows) or 'grid-3' (cards; the grid fills
-// the width by itself). Saved under a new key so everyone starts on the list.
-const VIEWS = ['list', 'grid-3'];
+// Views: 'list' (default, dense rows) or 'grid-2' / 'grid-3' / 'grid-4'
+// (cards in that many columns; fewer on narrow windows — desktop.css).
+// 'grid' means cards in the last column count used.
+const VIEWS = ['list', 'grid-2', 'grid-3', 'grid-4'];
 
 $$('.vt-btn[data-view]').forEach(b => b.addEventListener('click', ()=> setView(b.dataset.view)));
+$$('.vt-col[data-cols]').forEach(b => b.addEventListener('click', ()=> setView('grid-' + b.dataset.cols)));
 
 function setView(v) {
+  if (v === 'grid') v = S.view && S.view.startsWith('grid-') ? S.view : 'grid-' + (lsGet('vsm-cols') || '3');
   if (!VIEWS.includes(v)) v = 'list';
   S.view = v;
-  try { localStorage.setItem('vsm-view', v); } catch (e) {}
-  const c = $('#sites-container');
-  if (!c) return;
   const isList = v === 'list';
-  c.className = isList ? 'sites-list' : 'sites-grid';
-  if (isList) delete c.dataset.cols;
-  else c.dataset.cols = v.split('-')[1];
+  const cols = isList ? '' : v.split('-')[1];
+  try {
+    localStorage.setItem('vsm-view', v);
+    if (cols) localStorage.setItem('vsm-cols', cols);
+  } catch (e) {}
+  // the Archived page uses the same card columns
+  $$('#sites-container, #archive-container').forEach(c => {
+    if (c.id === 'sites-container') c.className = isList ? 'sites-list' : 'sites-grid';
+    c.dataset.cols = cols || lsGet('vsm-cols') || '3';
+  });
   $$('.vt-btn[data-view]').forEach(b => {
-    const on = b.dataset.view === v;
+    const on = isList ? b.dataset.view === 'list' : b.dataset.view === 'grid';
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  $('#vt-cols')?.classList.toggle('show', !isList);
+  $$('.vt-col[data-cols]').forEach(b => {
+    const on = b.dataset.cols === cols;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
 }
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 setView((() => { try { return localStorage.getItem('vsm-view'); } catch (e) { return null; } })() || 'list');
 
 /* ═══════════════════════════════════════════════════════

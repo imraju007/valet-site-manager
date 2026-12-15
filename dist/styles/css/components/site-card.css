@@ -374,7 +374,9 @@ body.hide-log-sz .log-sz { display: none }
 }
 
 /* ─── Archive button ────────────────────────────────────────────────────── */
-.sc-archived { opacity: 0.75 }
+/* Dim the card's info, not the card itself: opacity < 1 on .sc makes it a
+   stacking context, which traps its tooltips and menus under the next card. */
+.sc-archived > :not(.sc-actions) { opacity: 0.75 }
 .sc-archived .sc-accent { background: var(--bd2) }
 
 /* ─── PHP Version Badge ─────────────────────────────────────────────────── */
