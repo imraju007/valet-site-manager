@@ -10,16 +10,35 @@ Runs on **macOS** (Laravel Valet or Herd) and **Windows** (Laravel Herd).
 
 ## Screenshots
 
+**All sites** — list view with WordPress version, database size, plugins, theme and last change; or cards.
+
 <p align="center">
-  <img src="assets/preview/dashboard-dark.png" width="32%">
-  <img src="assets/preview/dashboard-dark-list.png" width="32%">
-  <img src="assets/preview/dashboard-light.png" width="32%">
-  <img src="assets/preview/tasks-dark.png" width="32%">
-  <img src="assets/preview/tasks-light.png" width="32%">
-  <img src="assets/preview/settings-dark.png" width="32%">
-  <img src="assets/preview/settings-light.png" width="32%">
-  <img src="assets/preview/archive-dark.png" width="32%">
-  <img src="assets/preview/archive-light.png" width="32%">
+  <img src="assets/preview/dashboard-dark.png" width="49%" alt="All sites, list view (dark)">
+  <img src="assets/preview/dashboard-grid-dark.png" width="49%" alt="All sites, card view (dark)">
+</p>
+
+**Site page** — quick actions, site facts, open in PhpStorm / VS Code; and a built-in code editor with code navigation.
+
+<p align="center">
+  <img src="assets/preview/site-overview-dark.png" width="49%" alt="Site overview (dark)">
+  <img src="assets/preview/editor-dark.png" width="49%" alt="File editor (dark)">
+</p>
+
+**⌘K palette** and **task board** per site.
+
+<p align="center">
+  <img src="assets/preview/palette-dark.png" width="49%" alt="Command palette">
+  <img src="assets/preview/tasks-dark.png" width="49%" alt="Task board (dark)">
+</p>
+
+**Light theme and settings**
+
+<p align="center">
+  <img src="assets/preview/dashboard-light.png" width="32%" alt="All sites (light)">
+  <img src="assets/preview/site-overview-light.png" width="32%" alt="Site overview (light)">
+  <img src="assets/preview/tasks-light.png" width="32%" alt="Task board (light)">
+  <img src="assets/preview/settings-dark.png" width="32%" alt="Settings (dark)">
+  <img src="assets/preview/settings-light.png" width="32%" alt="Settings (light)">
 </p>
 
 ---
