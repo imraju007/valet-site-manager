@@ -25,7 +25,7 @@ $fail = static function (string $msg, int $code = 404): never {
     exit;
 };
 
-$root  = realpath(__DIR__ . '/..') ?: '';
+$root  = SITES_ROOT;
 $site  = (string)($_GET['site'] ?? '');
 $entry = SiteScanner::entry($site, $root);
 

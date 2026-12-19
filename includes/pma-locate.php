@@ -31,6 +31,8 @@ if (!function_exists('vsm_is_phpmyadmin')) {
         }
 
         $candidates = [dirname($appDir) . '/phpmyadmin', dirname($appDir) . '/phpMyAdmin'];
+        // desktop app: not next to the sites — look in the sites folder too
+        if (defined('SITES_ROOT') && SITES_ROOT !== '') array_push($candidates, SITES_ROOT . '/phpmyadmin', SITES_ROOT . '/phpMyAdmin');
         if ($home !== '') {
             array_push($candidates,
                 $home . '/.config/valet/Sites/phpmyadmin',

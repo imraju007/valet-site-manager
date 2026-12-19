@@ -66,6 +66,10 @@ Visit **http://site-manager.test**
 
 Visit **http://site-manager.test**
 
+**Desktop app (.dmg / .exe):** the same dashboard in its own window, run by the
+PHP Valet / Herd already installed — no `site-manager.test` needed. Valet / Herd and MySQL are still
+required for the sites themselves. Build steps: [desktop/README.md](desktop/README.md).
+
 ---
 
 ## Features

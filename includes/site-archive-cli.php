@@ -26,7 +26,7 @@ $args     = json_decode((string)@file_get_contents($base . '.args.json'), true);
 @unlink($base . '.args.json');
 if (!is_array($args)) { fwrite(STDERR, "job arguments missing\n"); exit(2); }
 
-$root   = realpath(APP_DIR . '/..') ?: '';
+$root   = SITES_ROOT;
 $db     = new Database(DB_FILE);
 $result = ['ok' => false];
 

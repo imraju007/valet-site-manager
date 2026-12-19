@@ -236,7 +236,7 @@ class WindowsPlatform implements Platform
     {
         // Windows does not use sudo — Herd handles its own elevation internally.
         // $sudoPass is accepted but silently ignored.
-        $phpBin  = PHP_BINARY;
+        $phpBin  = CLI_PHP;
         $appData = getenv('APPDATA')    ?: (SYS_HOME . '\\AppData\\Roaming');
         $local   = getenv('LOCALAPPDATA') ?: (SYS_HOME . '\\AppData\\Local');
         $pf      = getenv('PROGRAMFILES') ?: 'C:\\Program Files';

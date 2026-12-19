@@ -143,8 +143,7 @@ final class Setup
         foreach ($platform->sitesDirs() as $dir) {
             if (is_link($dir . DIRECTORY_SEPARATOR . 'phpmyadmin') || is_dir($dir . DIRECTORY_SEPARATOR . 'phpmyadmin')) return true;
         }
-        $root = realpath(APP_DIR . '/..');
-        return $root !== false && is_dir($root . DIRECTORY_SEPARATOR . 'phpmyadmin');
+        return SITES_ROOT !== '' && is_dir(SITES_ROOT . DIRECTORY_SEPARATOR . 'phpmyadmin');
     }
 
     private static function herdBinDir(): string
@@ -216,16 +215,18 @@ final class Setup
 
     /**
      * The folder that is parked: the one this app sits in, because the
-     * dashboard lists the folders next to itself.
+     * dashboard lists the folders next to itself (desktop app: SITES_ROOT,
+     * see app.php).
      */
     public static function sitesRoot(): string
     {
-        return realpath(APP_DIR . '/..') ?: dirname(APP_DIR);
+        return SITES_ROOT !== '' ? SITES_ROOT : dirname(APP_DIR);
     }
 
     /** Parent folders that should not become the sites folder. */
     public static function sitesRootWarning(): string
     {
+        if (IS_DESKTOP) return '';       // the desktop app is not inside the sites folder
         $root = rtrim(str_replace('\\', '/', self::sitesRoot()), '/');
         $home = rtrim(str_replace('\\', '/', SYS_HOME), '/');
         foreach (['', '/Downloads', '/Desktop', '/Documents'] as $bad) {

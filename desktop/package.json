@@ -1,0 +1,59 @@
+{
+  "name": "site-manager-desktop",
+  "productName": "Site Manager",
+  "version": "1.0.0",
+  "description": "Valet / Herd dashboard for local WordPress sites",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "icon": "node scripts/make-icon.mjs",
+    "dist:mac": "electron-builder --mac dmg --arm64 --x64 && node scripts/collect.mjs",
+    "dist:mac-arm64": "electron-builder --mac dmg --arm64 && node scripts/collect.mjs",
+    "dist:win": "electron-builder --win nsis --x64 && node scripts/collect.mjs",
+    "dist:all": "electron-builder --mac dmg --arm64 --x64 && electron-builder --win nsis --x64 && node scripts/collect.mjs",
+    "collect": "node scripts/collect.mjs",
+    "pack": "electron-builder --dir"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "app.sitemanager.desktop",
+    "productName": "Site Manager",
+    "artifactName": "Site-Manager-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "package.json"],
+    "asar": true,
+    "compression": "maximum",
+    "electronLanguages": ["en", "en-US", "en_GB"],
+    "extraResources": [
+      {
+        "from": "..",
+        "to": "app",
+        "filter": [
+          "index.php", "api.php", "app.php", "login.php", "auto-login.php",
+          "assets/**/*", "components/**/*", "dist/**/*", "includes/**/*",
+          "!assets/preview/**", "!**/.DS_Store"
+        ]
+      }
+    ],
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "hardenedRuntime": true,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist"
+    },
+    "dmg": { "title": "Site Manager ${version}", "format": "UDBZ" },
+    "win": { "target": "nsis", "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "Site Manager"
+    }
+  }
+}

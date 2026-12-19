@@ -21,7 +21,7 @@ if ($show_setup) {
     exit;
 }
 
-$root    = realpath(__DIR__ . '/..');
+$root    = SITES_ROOT;
 $entries = SiteScanner::allSites($root ?: '');
 $archived         = $db->getArchived();
 $active_entries   = array_values(array_filter($entries, fn($e) => !in_array($e['name'], $archived)));

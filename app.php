@@ -19,8 +19,30 @@ define('APP_URL',
     . '://' . ($_SERVER['HTTP_HOST'] ?? 'site-manager.test')
 );
 define('APP_DIR',     __DIR__);
-define('STORAGE_DIR', APP_DIR . '/Storage');
+
+// Desktop app (desktop/ — Electron + the system PHP): the app folder is
+// read-only inside the installed app, so data lives in the user's app-data
+// folder, passed in VSM_STORAGE_DIR. Under Valet / Herd it stays in Storage/.
+define('IS_DESKTOP',  getenv('VSM_DESKTOP') === '1');
+define('STORAGE_DIR', (function (): string {
+    $dir = rtrim((string)getenv('VSM_STORAGE_DIR'), '/\\');
+    if ($dir === '') return APP_DIR . '/Storage';
+    if (!is_dir($dir)) @mkdir($dir, 0700, true);
+    return $dir;
+})());
 define('DB_FILE',     STORAGE_DIR . '/db.json');
+
+// PHP that runs WP-CLI and other site commands. In the desktop app PHP_BINARY
+// is whatever PHP the app found (usually the same one); still prefer
+// the PHP that serves the sites: Homebrew's on macOS, Herd's on Windows.
+define('CLI_PHP', (function (): string {
+    if (!IS_DESKTOP) return PHP_BINARY;
+    $cands = IS_WINDOWS
+        ? [SYS_HOME . '\\.config\\herd\\bin\\php.exe', 'C:\\ProgramData\\herd\\bin\\php.exe']
+        : ['/opt/homebrew/bin/php', '/usr/local/bin/php'];
+    foreach ($cands as $c) if (is_file($c)) return $c;
+    return PHP_BINARY;
+})());
 
 // ── Core includes ─────────────────────────────────────────────────────────────
 require_once APP_DIR . '/includes/Auth.inc.php';
@@ -46,6 +68,23 @@ $platform = IS_WINDOWS ? new WindowsPlatform() : new MacosPlatform();
 
 // Wire platform into SiteScanner so it can resolve paths without knowing the OS
 SiteScanner::init($platform);
+
+// The folder whose sub-folders are the sites. Under Valet / Herd that's the
+// folder this app sits in. The desktop app lives elsewhere, so it uses
+// VSM_SITES_ROOT (File › Choose Sites Folder…), else the first folder
+// parked in Valet / Herd, else ~/Sites (~/Herd on Windows).
+define('SITES_ROOT', (function () use ($platform): string {
+    if (!IS_DESKTOP) return realpath(APP_DIR . '/..') ?: '';
+    $env = (string)getenv('VSM_SITES_ROOT');
+    if ($env !== '' && is_dir($env)) return realpath($env) ?: $env;
+    $cfg = json_decode((string)@file_get_contents($platform->valetConfigFile()), true);
+    $own = array_map(fn($d) => realpath($d) ?: $d, $platform->sitesDirs());   // Valet's internal link folders
+    foreach ((array)($cfg['paths'] ?? []) as $p) {
+        $real = is_string($p) ? realpath($p) : false;
+        if ($real !== false && is_dir($real) && !in_array($real, $own, true)) return $real;
+    }
+    return realpath($platform->defaultSitesRootDir()) ?: '';
+})());
 
 // ── Local-only guard ──────────────────────────────────────────────────────────
 // This dashboard can run shell commands, so it only answers requests made on

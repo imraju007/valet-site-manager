@@ -1,8 +1,21 @@
-# macOS
+# macOS / Windows
 .DS_Store
+Thumbs.db
+desktop.ini
 
 # IDEs
 .idea/
 .vscode/
+
 # Local data — settings (incl. DB/admin passwords), tasks, notes, DB snapshots
 Storage/
+
+# Desktop app (desktop/)
+# dependencies, built .dmg / .exe + unpacked apps
+desktop/node_modules/
+desktop/dist/
+npm-debug.log*
+
+# Built installers (copied here by desktop/scripts/collect.mjs; each > GitHub's 100 MB limit)
+installer/**/*.dmg
+installer/**/*.exe

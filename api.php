@@ -4,7 +4,7 @@ header('Content-Type: application/json; charset=utf-8');
 
 require_once __DIR__ . '/app.php';
 
-$root = realpath(__DIR__ . '/..') ?: '';
+$root = SITES_ROOT;
 $db   = new Database(DB_FILE);
 
 const JSON_FLAGS = JSON_INVALID_UTF8_SUBSTITUTE | JSON_UNESCAPED_SLASHES | JSON_PARTIAL_OUTPUT_ON_ERROR;
@@ -765,7 +765,7 @@ switch ($action) {
     case 'list_snapshots': {
         $site = preg_replace('/[^a-z0-9_-]/i', '', $_GET['site'] ?? '');
         if ($site === '') fail('Site required');
-        $snapDir = APP_DIR . '/Storage/snapshots/' . $site;
+        $snapDir = STORAGE_DIR . '/snapshots/' . $site;
         $snaps   = [];
         if (is_dir($snapDir)) {
             foreach (glob($snapDir . '/*.sql') ?: [] as $f) {
@@ -787,7 +787,7 @@ switch ($action) {
         $site    = basename($path);
         $label   = preg_replace('/[^a-z0-9_-]/i', '-', trim($body['name'] ?? ''));
         if ($label === '') $label = 'snap-' . date('YmdHis');
-        $snapDir = APP_DIR . '/Storage/snapshots/' . $site;
+        $snapDir = STORAGE_DIR . '/snapshots/' . $site;
         if (!is_dir($snapDir)) mkdir($snapDir, 0755, true);
         $file    = $snapDir . '/' . $label . '.sql';
         [$out, $code] = db_export($platform, $file, $path);
@@ -801,7 +801,7 @@ switch ($action) {
         if (!$path) fail('Invalid site', 404);
         $site    = basename($path);
         $name    = preg_replace('/[^a-z0-9_-]/i', '-', trim($body['name'] ?? ''));
-        $file    = APP_DIR . '/Storage/snapshots/' . $site . '/' . $name . '.sql';
+        $file    = STORAGE_DIR . '/snapshots/' . $site . '/' . $name . '.sql';
         if (!file_exists($file)) fail('Snapshot not found', 404);
         [$out, $code] = db_import($platform, $file, $path);
         if ($code !== 0) fail(trim($out) ?: 'Import failed');
@@ -813,7 +813,7 @@ switch ($action) {
         $site = preg_replace('/[^a-z0-9_-]/i', '', $body['site'] ?? '');
         $name = preg_replace('/[^a-z0-9_-]/i', '-', trim($body['name'] ?? ''));
         if ($site === '' || $name === '') fail('Invalid payload');
-        $file = APP_DIR . '/Storage/snapshots/' . $site . '/' . $name . '.sql';
+        $file = STORAGE_DIR . '/snapshots/' . $site . '/' . $name . '.sql';
         if (file_exists($file)) unlink($file);
         ok();
     }
@@ -1136,7 +1136,8 @@ switch ($action) {
 
         $cfg = json_decode((string)@file_get_contents($platform->valetConfigFile()), true);
         $tld = (string)($cfg['tld'] ?? 'test') ?: 'test';
-        ok(['dashboard_url' => 'http://' . basename(APP_DIR) . '.' . $tld . '/']);
+        // Desktop app: stay in the app's own server (setup.js reloads './').
+        ok(['dashboard_url' => IS_DESKTOP ? './' : 'http://' . basename(APP_DIR) . '.' . $tld . '/']);
     }
 
     default:

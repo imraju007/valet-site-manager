@@ -89,7 +89,7 @@ class SiteScanner
 
         if ($root !== '') {
             $dirs = array_filter(scandir($root) ?: [], static function ($item) use ($root) {
-                if (in_array($item, ['.', '..', basename(APP_DIR)], true)) return false;
+                if ($item === '.' || $item === '..' || (!IS_DESKTOP && $item === basename(APP_DIR))) return false;
                 return is_dir($root . DIRECTORY_SEPARATOR . $item);
             });
             foreach ($dirs as $dir) {
@@ -115,11 +115,16 @@ class SiteScanner
         return array_values($entries);
     }
 
-    /** phpMyAdmin has its own panel — it is not listed as a site. */
+    /**
+     * phpMyAdmin has its own panel and Site Manager is this app (a Valet copy
+     * of it, seen from the desktop app) — neither is listed as a site.
+     */
     private static function isTool(string $path): bool
     {
         $real = realpath($path);
-        return $real !== false && vsm_is_phpmyadmin($real);
+        if ($real === false) return false;
+        if (vsm_is_phpmyadmin($real)) return true;
+        return is_file($real . '/app.php') && is_file($real . '/includes/router.php') && is_file($real . '/includes/TermJob.inc.php');
     }
 
     private static function buildEntry(string $name, string $path, string $type, bool $linked): array
@@ -178,7 +183,7 @@ class WpExecutor
      */
     public static function env(?string $sudoDir = null, string $sudoPass = ''): array
     {
-        $phpBin = PHP_BINARY;
+        $phpBin = CLI_PHP;
         $home   = SYS_HOME;
         $env = array_merge(getenv() ?: [], [
             'WP_CLI_PHP'      => $phpBin,
