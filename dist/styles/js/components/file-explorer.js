@@ -24,7 +24,28 @@ const fx = (() => {
     active: null,
     clip: null,             // { path, cut }
     wrap: localStorage.getItem('fx-wrap') === '1',
+    details: localStorage.getItem('fx-details') === '1',   // dates + sizes in the tree
+    closed: [],             // recently closed tab paths (Reopen closed tab)
   };
+
+  // ── Editor settings (⚙ in the tool strip), saved in this browser ──────
+  // Font size, wrap and tree details keep their own keys (fx-font, fx-wrap,
+  // fx-details) — the settings panel reads and writes those too.
+  const SET_DEF = {
+    theme: 'auto',
+    fontFamily: 'jetbrains', fontWeight: 400, boldWeight: 700, lineHeight: 1.65, ligatures: false, cursorStyle: 'line', cursorBlink: true,
+    lineNumbers: true, activeLine: true, guides: true, foldArrows: true, matchWords: true,
+    whitespace: 'off', ruler: 120, scrollOff: 3, wheelZoom: true,
+    closeBrackets: true, closeTags: true, autoComplete: true, completeMin: 2, indentNew: 'spaces4',
+    liveLint: true, sticky: true, stickyMax: 3, rain: false, hoverDocs: true,
+    trimTrailing: false, trimEofBlank: false, finalNewline: false,
+    maxTabs: 15,
+    hidden: true, recent: true, tintDeps: true,
+  };
+  const set = (() => {
+    try { return { ...SET_DEF, ...(JSON.parse(localStorage.getItem('fx-settings')) || {}) }; } catch { return { ...SET_DEF }; }
+  })();
+  const saveSet = () => { try { localStorage.setItem('fx-settings', JSON.stringify(set)); } catch {} };
 
   // ── Small helpers ────────────────────────────────────────────────────
   const base   = p => p.split('/').pop();
@@ -55,6 +76,31 @@ const fx = (() => {
     const e = ext(name) || (name.startsWith('.') ? name.slice(1, 4) : '');
     if (!e) return '<svg class="fx-ic" style="color:var(--txtm)"><use href="#i-file"/></svg>';
     return `<span class="fx-ext" style="--fx-c:${EXT_COLOR[e] || 'var(--txtm)'}">${esc(e.slice(0, 4))}</span>`;
+  }
+
+  // ── Skeletons: grey shimmering placeholders while things load ─────────
+  // Fixed widths (not random) so a re-render doesn't make them jump.
+  const SKEL_W = [62, 48, 74, 40, 56, 68, 35, 52, 44, 60, 38, 70];
+  /** Tree rows: chevron + icon + name bar, at the folder's depth. */
+  function skelTree(depth = 0, n = 5) {
+    return Array.from({ length: n }, (_, i) => `<div class="fx-skel-row" style="--d:${depth}" aria-hidden="true">`
+      + `<i class="fx-skel fx-skel-chev"></i><i class="fx-skel fx-skel-ic"></i><i class="fx-skel" style="width:${SKEL_W[(i + depth * 3) % SKEL_W.length]}%"></i></div>`).join('');
+  }
+  /** Editor: a gutter of line numbers and code lines with indents. */
+  function skelCode(n = 22) {
+    const ind = [0, 1, 1, 2, 2, 2, 1, 0, 0, 1, 2, 3, 3, 2, 1, 1, 0, 0, 1, 1, 2, 1];
+    return '<div class="fx-skel-code" aria-busy="true" aria-label="Loading file">'
+      + Array.from({ length: n }, (_, i) => {
+        const blank = i % 7 === 6;
+        return `<div class="fx-skel-line"><i class="fx-skel fx-skel-ln"></i>`
+          + (blank ? '' : `<i class="fx-skel" style="margin-left:${ind[i % ind.length] * 2.2}em;width:${SKEL_W[i % SKEL_W.length] * .7}%"></i>`)
+          + '</div>';
+      }).join('') + '</div>';
+  }
+  /** Search results: a file header and a few result lines. */
+  function skelResults(files = 3) {
+    return Array.from({ length: files }, (_, f) => `<div class="fx-skel-res" aria-hidden="true"><div class="fx-skel-row" style="--d:0"><i class="fx-skel fx-skel-ic"></i><i class="fx-skel" style="width:${22 + f * 6}%"></i></div>`
+      + [0, 1].map(i => `<div class="fx-skel-row fx-skel-sub"><i class="fx-skel fx-skel-ln"></i><i class="fx-skel" style="width:${SKEL_W[(f * 2 + i) % SKEL_W.length]}%"></i></div>`).join('') + '</div>').join('');
   }
 
   // ── State persisted per site ─────────────────────────────────────────
@@ -96,32 +142,51 @@ const fx = (() => {
   // ═════════════════════════════════════════════════════════════════════
   //  TREE
   // ═════════════════════════════════════════════════════════════════════
+  // Folders of packages, builds and media: shown dimmed and tinted (an IDE's "excluded").
+  const DEP_DIRS = new Set(['node_modules', 'vendor', 'bower_components', '.git', '.svn', 'dist', 'build', '.next', '.nuxt', 'cache', '.cache', 'uploads', 'upgrade', 'upgrade-temp-backup', 'storage']);
+  const DEP_LABEL = { node_modules: 'packages', vendor: 'packages', bower_components: 'packages', '.git': 'repository' };
+  /** "4 min ago" for today, a short date otherwise. */
+  function ago(t) {
+    const s = Date.now() / 1000 - t;
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+    return new Date(t * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: s > 300 * 86400 ? '2-digit' : undefined });
+  }
+
   function renderTree() {
     const out = [];
-    const walk = (dir, depth) => {
+    const now = Date.now() / 1000;
+    const walk = (dir, depth, dep) => {
       const d = st.dirs.get(dir);
-      if (!d) { out.push(`<div class="fx-loading" style="--d:${depth}">Loading…</div>`); return; }
+      if (!d) { out.push(skelTree(depth, 3)); return; }
       if (!d.items.length && depth > 0) out.push(`<div class="fx-more" style="--d:${depth}">empty</div>`);
       for (const it of d.items) {
+        if (!set.hidden && it.name.startsWith('.')) continue;
         const p   = join(dir, it.name);
         const exp = it.dir && st.expanded.has(p);
+        const isDep = dep || (it.dir && DEP_DIRS.has(it.name));
+        const recent = set.recent && !it.dir && it.mtime && now - it.mtime < 3600;
         const cls = ['fx-row', exp && 'exp', st.sel === p && 'sel',
           st.clip?.cut && st.clip.path === p && 'cut',
+          isDep && set.tintDeps && 'dep', recent && 'recent',
           !it.dir && st.tabs.some(t => t.path === p) && 'open-file'].filter(Boolean).join(' ');
         const dirty = !it.dir && st.tabs.some(t => t.path === p && t.dirty);
-        const tip = it.dir ? p : `${p}\n${fmtB(it.size)} · ${fmtT(it.mtime)} · ${it.perms}`;
+        const tip = it.dir ? p : `${p}\n${fmtB(it.size)} · ${fmtT(it.mtime)} · ${it.perms}${recent ? '\nChanged in the last hour' : ''}`;
         out.push(`<div class="${cls}" style="--d:${depth}" data-p="${esc(p)}" data-dir="${it.dir ? 1 : 0}" draggable="true" title="${esc(tip)}">`
           + (it.dir ? '<svg class="fx-chev"><use href="#i-chevd"/></svg>' : '<span class="fx-chev-sp"></span>')
           + fileIcon(it.name, it.dir, exp)
           + `<span class="fx-name">${esc(it.name)}</span>`
+          + (it.dir && DEP_LABEL[it.name] && !dep ? `<span class="fx-meta">${DEP_LABEL[it.name]}</span>` : '')
+          + (!it.dir && st.details ? `<span class="fx-meta">${esc(ago(it.mtime))}, ${fmtB(it.size)}</span>` : '')
           + (it.link ? '<svg class="fx-link"><use href="#i-link"/></svg>' : '')
           + (dirty ? '<span class="fx-dirty-dot"></span>' : '')
           + '</div>');
-        if (exp) walk(p, depth + 1);
+        if (exp) walk(p, depth + 1, isDep);
       }
       if (d.truncated) out.push(`<div class="fx-more" style="--d:${depth}">Only the first 3000 items are shown</div>`);
     };
-    walk('', 0);
+    walk('', 0, false);
     treeEl.innerHTML = out.join('');
   }
 
@@ -403,6 +468,25 @@ const fx = (() => {
     ['addon/fold/comment-fold.min.js', 'sha512-POq5oizlc/SrDJVaPG9eRo020t5igLlyXnOEPl854IgtRDnRCi9D3RAdOS1dhZ3Y0SmcyDVwyt2z2uFj3WYcbg=='],
     ['addon/fold/indent-fold.min.js', 'sha512-Q6g5qQfa6ko+Y+0BwAciUAq01qxgfScTPFP2Fsrr+zIrTe5Yq3tN5xaA919MmBs/1RMz/jyctknYavjc3k+/xg=='],
     ['addon/fold/markdown-fold.min.js', 'sha512-wt5QmuOCP04rfwZuOYrr1/JH1hEzpshezbxP7sDYaiU74vQoK49s6KAIEEPl8DD3rsXtMeVg6WsDrb53q705Lw=='],
+    // VS Code-style editing commands (multi-cursor, move/copy lines, sort …).
+    // Only its commands are used, bound in EDITOR_CMDS — not its keymap.
+    ['keymap/sublime.min.js', 'sha512-SV3qeFFtzcmGtUQPLM7HLy/7GKJ/x3c2PdiF5GZQnbHzIlI2q7r77y0IgLLbBDeHiNfCSBYDQt898Xp0tcZOeA=='],
+    // autocomplete
+    ['addon/hint/show-hint.min.css', 'sha512-W/cvA9Wiaq79wGy/VOkgMpOILyqxqIMU+rkneDUW2uqiUT53I6DKmrF4lmCbRG+/YrW0J69ecvanKCCyb+sIWA=='],
+    ['addon/hint/show-hint.min.js', 'sha512-4+hfJ/4qrBFEm8Wdz+mXpoTr/weIrB6XjJZAcc4pE2Yg5B06aKS/YLMN5iIAMXFTe0f1eneuLE5sRmnSHQqFNg=='],
+    ['addon/hint/anyword-hint.min.js', 'sha512-wdYOcbX/zcS4tP3HEDTkdOI5UybyuRxJMQzDQIRcafRLY/oTDWyXO+P8SzuajQipcJXkb2vHcd1QetccSFAaVw=='],
+    ['addon/hint/xml-hint.min.js', 'sha512-+ysdToUF7KWua+mgbRPZ5hw0goAzopoVILQ4tejOckvVZV7/7a+Coqo2cTAXAaqkOemp+gz3P6hIzO5Jtys/Jg=='],
+    ['addon/hint/html-hint.min.js', 'sha512-oxBKDzXElkyh3mQC/bKA/se1Stg1Q6fm7jz7PPY2kL01jRHQ64IwjpZVsuZojcaj5g8eKSMY9UJamtB1QR7Dmw=='],
+    ['addon/hint/css-hint.min.js', 'sha512-1BD3lo262s+DtDFoeD8+ssEL1zVJU8SHWWMtUyxfLqMV/jQDEnyQlS/CL3mD1kkLSv2hhYq1sdcA/zAPDz4JVA=='],
+    ['addon/hint/javascript-hint.min.js', 'sha512-omIxBxPdObb7b3giwJtPBiB86Mey/ds7qyKFcRiaLQgDxoSR+UgCYEFO7jRZzPOCZAICabGCraEhOSa71U1zFA=='],
+    ['addon/hint/sql-hint.min.js', 'sha512-Pue0eeX9BJ4IA+BRNDOFwhQmxPjXIHiHOsvHNc9dQ+3J43swbPQDT9gwC8lzE1TTjR8iIxOd+lNiv4oTBRWqYw=='],
+    // highlight other copies of the selected word; search matches on the scrollbar
+    ['addon/search/match-highlighter.min.js', 'sha512-94h/nzerPpLt9vsOyZmNNemwyUESYD/Tnuem6b67+RQMETNFhH8pTCHLDZkGNhzEbmKO0AidJgS0aYH1mH9YfA=='],
+    ['addon/scroll/annotatescrollbar.min.js', 'sha512-SPKYZCZyjHhQngKdsnTUX0Cb3+gx53U0nVUs/VAV7zYrLdDBmqRi3EF8gevJS6ft1OstIt8BZFEY4TTuVBKbhQ=='],
+    ['addon/search/matchesonscrollbar.min.css', 'sha512-h4gYceFQpTbeHoczmjo5uOd3MIEXhf1k7LTrsPLIDrOUGu0fiT0SXB6JfoR2iAg8ml7c0cN8Eq4pvD56LLaZGw=='],
+    ['addon/search/matchesonscrollbar.min.js', 'sha512-QewO4zKWKKWZu8gL0GixoMAG4zzOz73cag2hKO8yOrByXXt/81xnYKYICWcRsm/wzZ+Cz3+VzfUFbQQGDRktaw=='],
+    // margin line at column 120
+    ['addon/display/rulers.min.js', 'sha512-sF+AF3zpVOHMt4f4mN1dVS2/Hon6pr/7h1gc7rDHtga0SeD9z0UiL1J0k3umDFEz5qkY06ARcNzi45NkJ9GsYw=='],
   ];
   let cmReady = null;
   function loadCM() {
@@ -549,9 +633,611 @@ const fx = (() => {
       if (line.startsWith('\t')) tabs++;
       else { const m = line.match(/^( +)\S/); if (m) { if (m[1].length % 4 === 0) four++; else if (m[1].length % 2 === 0) two++; } }
     }
+    // nothing indented yet (new file): the default from settings
+    if (!tabs && !two && !four) return set.indentNew === 'tabs' ? { tabs: true, size: 4 } : { tabs: false, size: set.indentNew === 'spaces2' ? 2 : 4 };
     if (tabs > two + four) return { tabs: true, size: 4 };
     return { tabs: false, size: two > four ? 2 : 4 };
   }
+
+  // ── Editor commands: one table drives the key bindings, the command
+  //    palette (F1) and the shortcut labels. Keys are CodeMirror key names;
+  //    run is a CodeMirror command name or fn(cm, tab). ed:false = works
+  //    without an open text file.
+  const fmtKey = k => k.split(' ').map(stroke => {
+    const parts = stroke.split('-');
+    const key = parts.pop() || '-';                  // 'Cmd--' is ⌘ and '-'
+    const mods = new Set(parts.filter(Boolean));
+    const name = ({ Up: '↑', Down: '↓', Left: '←', Right: '→', Enter: IS_MAC ? '↵' : 'Enter', Space: 'Space' })[key] || key.toUpperCase();
+    if (IS_MAC) return ['Ctrl', 'Alt', 'Shift', 'Cmd'].filter(m => mods.has(m)).map(m => ({ Ctrl: '⌃', Alt: '⌥', Shift: '⇧', Cmd: '⌘' })[m]).join('') + name;
+    return [...['Ctrl', 'Shift', 'Alt'].filter(m => mods.has(m)), name].join('+');
+  }).join(' ');
+
+  const EDITOR_CMDS = [
+    // files
+    { n: 'Save', mac: 'Cmd-S', pc: 'Ctrl-S', run: (cm, t) => save(t) },
+    { n: 'Save all', mac: 'Cmd-Alt-S', pc: 'Ctrl-Alt-S', run: () => saveAll(), ed: false },
+    { n: 'Revert file (discard changes)', run: (cm, t) => reload(t) },
+    { n: 'Close tab', mac: 'Alt-W', pc: 'Alt-W', run: (cm, t) => closeTab(t) },
+    { n: 'Close all tabs', run: () => closeMany([...st.tabs]), ed: false },
+    { n: 'Reveal file in explorer', run: (cm, t) => reveal(t.path) },
+    { n: 'Copy file path', run: (cm, t) => copyText((st.info?.root || '') + '/' + t.path) },
+    { n: 'Copy reference (path:line)', mac: 'Shift-Cmd-Alt-C', pc: 'Shift-Ctrl-Alt-C', run: (cm, t) => copyText(`${t.path}:${cm.getCursor().line + 1}`) },
+    { n: 'Reopen closed tab', run: () => reopenClosed(), ed: false },
+    { n: 'Editor settings…', mac: 'Cmd-,', pc: 'Ctrl-,', run: () => openSettings(), ed: false },
+    // search / navigate
+    { n: 'Go to file…', mac: 'Cmd-P', pc: 'Ctrl-P', run: () => openFind(), ed: false },
+    { n: 'Search in all files…', mac: 'Shift-Cmd-F', pc: 'Shift-Ctrl-F', run: cm => openGrep(cm?.getSelection()), ed: false },
+    { n: 'Command palette', mac: ['Shift-Cmd-P', 'F1'], pc: ['Shift-Ctrl-P', 'F1'], run: () => openCmds(), ed: false },
+    { n: 'Find', mac: 'Cmd-F', pc: 'Ctrl-F', run: 'findPersistent' },
+    { n: 'Find next', mac: ['Cmd-G', 'F3'], pc: 'F3', run: 'findNext' },
+    { n: 'Find previous', mac: ['Shift-Cmd-G', 'Shift-F3'], pc: 'Shift-F3', run: 'findPrev' },
+    { n: 'Replace', mac: 'Cmd-Alt-F', pc: 'Ctrl-H', run: 'replace' },
+    { n: 'Go to line…', mac: ['Cmd-L', 'Ctrl-G'], pc: 'Ctrl-G', run: 'jumpToLine' },
+    { n: 'Go to matching bracket', mac: 'Shift-Cmd-\\', pc: 'Shift-Ctrl-\\', run: 'goToBracket' },
+    { n: 'Go to definition (or ⌘-click a name)', mac: ['F12', 'Cmd-Alt-B'], pc: ['F12', 'Ctrl-Alt-B'], run: () => goToDefAtCursor() },
+    { n: 'Show documentation for the name at the cursor', mac: 'Cmd-K Cmd-I', pc: 'Ctrl-K Ctrl-I', run: () => docAtCursor() },
+    { n: 'Go to symbol (class, function, hook, CSS variable…)', mac: 'Cmd-Alt-O', pc: 'Shift-Ctrl-Alt-N', run: () => openSymbols(), ed: false },
+    { n: 'Navigate back', mac: 'Ctrl--', pc: 'Alt-Left', run: () => navGo(-1), ed: false },
+    { n: 'Navigate forward', mac: 'Shift-Ctrl--', pc: 'Alt-Right', run: () => navGo(1), ed: false },
+    { n: 'Rebuild code index', run: () => { symCache.clear(); indexSite(true); }, ed: false },
+    // selection & multiple cursors
+    { n: 'Select next occurrence', mac: 'Cmd-D', pc: 'Ctrl-D', run: 'selectNextOccurrence' },
+    { n: 'Skip and select next occurrence', mac: 'Cmd-K Cmd-D', pc: 'Ctrl-K Ctrl-D', run: 'skipAndSelectNextOccurrence' },
+    { n: 'Select all occurrences', mac: 'Shift-Cmd-L', pc: 'Shift-Ctrl-L', run: 'findAllUnder' },
+    { n: 'Add cursor above', mac: 'Cmd-Alt-Up', pc: 'Ctrl-Alt-Up', run: 'addCursorToPrevLine' },
+    { n: 'Add cursor below', mac: 'Cmd-Alt-Down', pc: 'Ctrl-Alt-Down', run: 'addCursorToNextLine' },
+    { n: 'Add cursors to line ends', mac: 'Shift-Alt-I', pc: 'Shift-Alt-I', run: 'splitSelectionByLine' },
+    { n: 'Select between brackets', mac: 'Shift-Cmd-Space', pc: 'Shift-Ctrl-Space', run: 'selectBetweenBrackets' },
+    { n: 'Undo last cursor move', mac: 'Cmd-U', pc: 'Ctrl-U', run: 'undoSelection' },
+    { n: 'Expand selection', mac: 'Shift-Cmd-Ctrl-Right', pc: 'Shift-Alt-Right', run: (cm, t) => expandSelection(cm, t) },
+    { n: 'Shrink selection', mac: 'Shift-Cmd-Ctrl-Left', pc: 'Shift-Alt-Left', run: (cm, t) => shrinkSelection(cm, t) },
+    // lines
+    { n: 'Move line up', mac: 'Alt-Up', pc: 'Alt-Up', run: 'swapLineUp' },
+    { n: 'Move line down', mac: 'Alt-Down', pc: 'Alt-Down', run: 'swapLineDown' },
+    { n: 'Copy line up', mac: 'Shift-Alt-Up', pc: 'Shift-Alt-Up', run: cm => copyLines(cm, false) },
+    { n: 'Copy line down', mac: 'Shift-Alt-Down', pc: 'Shift-Alt-Down', run: cm => copyLines(cm, true) },
+    { n: 'Delete line', mac: 'Shift-Cmd-K', pc: 'Shift-Ctrl-K', run: 'deleteLine' },
+    { n: 'Insert line below', mac: 'Cmd-Enter', pc: 'Ctrl-Enter', run: 'insertLineAfter' },
+    { n: 'Insert line above', mac: 'Shift-Cmd-Enter', pc: 'Shift-Ctrl-Enter', run: 'insertLineBefore' },
+    { n: 'Join lines', mac: 'Ctrl-J', pc: 'Ctrl-J', run: 'joinLines' },
+    { n: 'Indent line', mac: 'Cmd-]', pc: 'Ctrl-]', run: 'indentMore' },
+    { n: 'Outdent line', mac: 'Cmd-[', pc: 'Ctrl-[', run: 'indentLess' },
+    { n: 'Sort lines', mac: 'F9', pc: 'F9', run: 'sortLines' },
+    { n: 'Sort lines (ignore case)', run: 'sortLinesInsensitive' },
+    { n: 'Reverse lines', run: cm => reverseLines(cm) },
+    { n: 'Duplicate line or selection', run: 'duplicateLine' },
+    { n: 'Trim trailing whitespace', run: cm => trimTrailing(cm) },
+    // edit
+    { n: 'Toggle line comment', mac: 'Cmd-/', pc: 'Ctrl-/', run: 'toggleComment' },
+    { n: 'Toggle block comment', mac: 'Shift-Alt-A', pc: 'Shift-Alt-A', run: cm => toggleBlockComment(cm) },
+    { n: 'Trigger autocomplete', mac: ['Ctrl-Space', 'Cmd-I'], pc: ['Ctrl-Space', 'Ctrl-I'], run: 'autocomplete' },
+    { n: 'Transform to uppercase', mac: 'Cmd-K Cmd-U', pc: 'Ctrl-K Ctrl-U', run: 'upcaseAtCursor' },
+    { n: 'Transform to lowercase', mac: 'Cmd-K Cmd-L', pc: 'Ctrl-K Ctrl-L', run: 'downcaseAtCursor' },
+    { n: 'Undo', mac: 'Cmd-Z', pc: 'Ctrl-Z', run: 'undo' },
+    { n: 'Redo', mac: 'Shift-Cmd-Z', pc: ['Ctrl-Y', 'Shift-Ctrl-Z'], run: 'redo' },
+    // folding
+    { n: 'Fold block', mac: 'Cmd-Alt-[', pc: 'Shift-Ctrl-[', run: cm => cm.__fx?.foldAt(cm.getCursor().line, 'fold') },
+    { n: 'Unfold block', mac: 'Cmd-Alt-]', pc: 'Shift-Ctrl-]', run: cm => cm.__fx?.foldAt(cm.getCursor().line, 'unfold') },
+    { n: 'Fold all', mac: 'Cmd-K Cmd-0', pc: 'Ctrl-K Ctrl-0', run: 'foldAll' },
+    { n: 'Unfold all', mac: 'Cmd-K Cmd-J', pc: 'Ctrl-K Ctrl-J', run: 'unfoldAll' },
+    // terminal & layout
+    { n: 'Toggle terminal', mac: 'Ctrl-`', pc: 'Ctrl-`', run: () => toggleTerm(), ed: false },
+    { n: 'New terminal', mac: 'Shift-Ctrl-`', pc: 'Shift-Ctrl-`', run: () => newSession(tm.cur?.cwd || ''), ed: false },
+    { n: 'Open terminal in this file’s folder', run: (cm, t) => termAt(parent(t.path)) },
+    { n: 'Full screen: whole screen', mac: ['Ctrl-Cmd-F', 'Cmd-K Z'], pc: ['Shift-Alt-Enter', 'Ctrl-K Z'], run: () => toggleFull(fullMode !== 'screen', 'screen'), ed: false },
+    { n: 'Full screen: browser window', mac: 'Cmd-K W', pc: 'Ctrl-K W', run: () => toggleFull(fullMode !== 'window', 'window'), ed: false },
+    { n: 'Exit full screen', run: () => toggleFull(false), ed: false },
+    { n: 'Toggle file tree', mac: 'Cmd-B', pc: 'Ctrl-B', run: () => toggleTree(), ed: false },
+    // view
+    { n: 'Toggle word wrap', mac: 'Alt-Z', pc: 'Alt-Z', run: () => toggleWrap(), ed: false },
+    { n: 'Zoom in (font size)', mac: 'Cmd-=', pc: 'Ctrl-=', run: () => zoom(1), ed: false },
+    { n: 'Zoom out (font size)', mac: 'Cmd--', pc: 'Ctrl--', run: () => zoom(-1), ed: false },
+    { n: 'Reset zoom', mac: 'Cmd-0', pc: 'Ctrl-0', run: () => zoom(0), ed: false },
+    { n: 'Change indentation…', run: () => indentMenu(), ed: true },
+    { n: 'Change language mode…', run: () => langMenu(), ed: true },
+  ].map(c => ({ ...c, keys: [].concat((IS_MAC ? c.mac : c.pc) || []) }));
+  /** A key name in CodeMirror.keyName()'s modifier order (Shift-Cmd-Ctrl-Alt-X). */
+  const canonKey = k => {
+    const parts = k.split('-');
+    const key = parts.pop() || '-';                  // 'Cmd--' → key '-'
+    const mods = new Set(parts.filter(Boolean));
+    return ['Shift', 'Cmd', 'Ctrl', 'Alt'].filter(m => mods.has(m)).map(m => m + '-').join('') + key;
+  };
+  const keyOf = name => { const c = EDITOR_CMDS.find(c => c.n === name); return c?.keys[0] ? fmtKey(c.keys[0]) : ''; };
+
+  function runCmd(c, tab = st.active) {
+    const cm = tab?.ed?.cm;
+    if (c.ed !== false && !cm) return;
+    if (typeof c.run === 'string') { cm.focus(); cm.execCommand(c.run); }
+    else c.run(cm, tab);
+  }
+
+  function editorKeys(tab) {
+    const K = {};
+    for (const c of EDITOR_CMDS) for (const k of c.keys) K[k] = () => runCmd(c, tab);
+    K.Tab = c => c.somethingSelected() ? c.indentSelection('add') : c.execCommand(tab.indent?.tabs ? 'insertTab' : 'insertSoftTab');
+    K['Shift-Tab'] = c => c.indentSelection('subtract');
+    return CodeMirror.normalizeKeyMap(K);      // splits multi-stroke keys (⌘K ⌘0)
+  }
+
+  /** Copy the selected lines (or the cursor's line) above/below, like VS Code ⇧⌥↑/↓. */
+  function copyLines(cm, down) {
+    const Pos = CodeMirror.Pos;
+    cm.operation(() => {
+      const out = [];
+      let last = null;
+      const sels = cm.listSelections();
+      for (let i = sels.length - 1; i >= 0; i--) {       // bottom-up: earlier lines stay put
+        const s = sels[i];
+        const from = Math.min(s.anchor.line, s.head.line);
+        let to = Math.max(s.anchor.line, s.head.line);
+        const end = CodeMirror.cmpPos(s.anchor, s.head) > 0 ? s.anchor : s.head;
+        if (to > from && end.ch === 0) to--;
+        if (last && last[0] === from) { out.unshift(s); continue; }
+        last = [from, to];
+        const n = to - from + 1;
+        cm.replaceRange(cm.getRange(Pos(from, 0), Pos(to, cm.getLine(to).length)) + '\n', Pos(from, 0));
+        out.forEach(o => { o.anchor = Pos(o.anchor.line + n, o.anchor.ch); o.head = Pos(o.head.line + n, o.head.ch); });
+        out.unshift(down ? { anchor: Pos(s.anchor.line + n, s.anchor.ch), head: Pos(s.head.line + n, s.head.ch) } : { anchor: s.anchor, head: s.head });
+      }
+      cm.setSelections(out);
+    });
+  }
+
+  function toggleBlockComment(cm) {
+    cm.operation(() => {
+      for (const s of cm.listSelections()) {
+        const [from, to] = CodeMirror.cmpPos(s.anchor, s.head) <= 0 ? [s.anchor, s.head] : [s.head, s.anchor];
+        if (!cm.uncomment(from, to)) cm.blockComment(from, to, { fullLines: CodeMirror.cmpPos(from, to) === 0 });
+      }
+    });
+  }
+
+  function trimTrailing(cm) {
+    cm.operation(() => {
+      let n = 0;
+      cm.eachLine(h => {
+        const m = h.text.match(/[ \t]+$/);
+        if (!m) return;
+        const line = cm.getLineNumber(h);
+        cm.replaceRange('', CodeMirror.Pos(line, h.text.length - m[0].length), CodeMirror.Pos(line, h.text.length));
+        n++;
+      });
+      status(n ? `Trimmed trailing whitespace on ${n} line${n === 1 ? '' : 's'}` : 'No trailing whitespace', 'ok');
+    });
+  }
+
+  function toggleWrap() {
+    st.wrap = !st.wrap;
+    try { localStorage.setItem('fx-wrap', st.wrap ? '1' : '0'); } catch {}
+    st.tabs.forEach(t => t.ed?.wrap(st.wrap));
+    renderStatus();
+  }
+
+  // Editor font size (⌘= / ⌘- / ⌘0), remembered.
+  st.font = +(lsGetFx('fx-font') || 12.5);
+  function lsGetFx(k) { try { return localStorage.getItem(k); } catch { return null; } }
+  const FONTS = {
+    jetbrains: "'JetBrains Mono', ui-monospace, monospace",
+    sfmono: "'SF Mono', ui-monospace, Menlo, monospace",
+    menlo: 'Menlo, Monaco, monospace',
+    consolas: "Consolas, 'Cascadia Mono', 'Courier New', monospace",
+    system: 'ui-monospace, monospace',
+    firacode: "'Fira Code', ui-monospace, monospace",
+    sourcecode: "'Source Code Pro', ui-monospace, monospace",
+    plexmono: "'IBM Plex Mono', ui-monospace, monospace",
+    robotomono: "'Roboto Mono', ui-monospace, monospace",
+    ubuntumono: "'Ubuntu Mono', ui-monospace, monospace",
+    inconsolata: "Inconsolata, ui-monospace, monospace",
+    spacemono: "'Space Mono', ui-monospace, monospace",
+  };
+  // Web fonts loaded from Google Fonts only when picked (family=… query, weights it has).
+  const WEB_FONTS = {
+    jetbrains: 'JetBrains+Mono:wght@300;400;500;600;700;800',
+    firacode: 'Fira+Code:wght@300;400;500;600;700',
+    sourcecode: 'Source+Code+Pro:wght@300;400;500;600;700;800',
+    plexmono: 'IBM+Plex+Mono:wght@300;400;500;600;700',
+    robotomono: 'Roboto+Mono:wght@300;400;500;600;700',
+    ubuntumono: 'Ubuntu+Mono:wght@400;700',
+    inconsolata: 'Inconsolata:wght@300;400;500;600;700;800',
+    spacemono: 'Space+Mono:wght@400;700',
+  };
+  function loadWebFont(key) {
+    const q = WEB_FONTS[key];
+    if (!q || document.querySelector(`link[data-fx-font="${key}"]`)) return;
+    const l = document.createElement('link');
+    l.rel = 'stylesheet';
+    l.href = `https://fonts.googleapis.com/css2?family=${q}&display=swap`;
+    l.dataset.fxFont = key;
+    // CodeMirror measures characters: re-measure once the font has arrived
+    l.onload = () => document.fonts?.ready.then(() => st.tabs.forEach(t => t.ed?.refresh()));
+    document.head.appendChild(l);
+  }
+  /**
+   * Matrix theme: katakana and digits falling behind the code, on a canvas
+   * in the editor area. ~20 fps, paused while the explorer is hidden or the
+   * browser tab is in the background; off with "reduce motion".
+   */
+  let rain = null;
+  function matrixRain(on) {
+    if (!on || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (rain) { cancelAnimationFrame(rain.raf); rain.ro.disconnect(); rain.canvas.remove(); rain = null; }
+      return;
+    }
+    if (rain) return;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'fx-rain';
+    viewEl.prepend(canvas);
+    const ctx = canvas.getContext('2d');
+    const CH = 'アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン0123456789ABCDEF<>/{}=$;';
+    const size = 15;
+    let drops = [], w = 0, h = 0, last = 0;
+    const fit = () => {
+      const dpr = window.devicePixelRatio || 1;
+      w = viewEl.clientWidth; h = viewEl.clientHeight;
+      canvas.width = Math.max(1, w * dpr); canvas.height = Math.max(1, h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const cols = Math.ceil(w / size);
+      drops = Array.from({ length: cols }, (_, i) => drops[i] ?? Math.random() * -h / size);
+      ctx.fillStyle = '#0b100c'; ctx.fillRect(0, 0, w, h);
+    };
+    const ro = new ResizeObserver(fit);
+    ro.observe(viewEl);
+    const frame = t => {
+      rain.raf = requestAnimationFrame(frame);
+      if (t - last < 85 || document.hidden || !root.classList.contains('open')) return;   // slow, calm
+      last = t;
+      ctx.fillStyle = 'rgba(11, 16, 12, .12)';          // fade the trail
+      ctx.fillRect(0, 0, w, h);
+      ctx.font = `${size}px ${getComputedStyle(root).getPropertyValue('--fx-ff') || 'monospace'}`;
+      for (let i = 0; i < drops.length; i++) {
+        const y = drops[i] * size;
+        const c = CH[(Math.random() * CH.length) | 0];
+        ctx.fillStyle = '#4f8a58';                       // one soft green, no flashing heads
+        ctx.fillText(c, i * size, y);
+        if (y > h && Math.random() > .975) drops[i] = 0;
+        else drops[i] += 1;
+      }
+    };
+    rain = { canvas, ro, raf: requestAnimationFrame(frame) };
+    fit();
+  }
+
+  /** Look of the editor and terminal text (font, size, line height, cursor, fold arrows). */
+  function applyFont() {
+    root.style.setProperty('--fx-fs', st.font + 'px');
+    root.style.setProperty('--fx-ff', FONTS[set.fontFamily] || FONTS.jetbrains);
+    loadWebFont(FONTS[set.fontFamily] ? set.fontFamily : 'jetbrains');
+    root.style.setProperty('--fx-fw', String(set.fontWeight || 400));
+    root.style.setProperty('--fx-fwb', String(set.boldWeight || 700));
+    root.style.setProperty('--fx-lh', String(set.lineHeight));
+    root.style.setProperty('--fx-lig', set.ligatures ? 'normal' : 'none');
+    root.classList.toggle('fx-cur-block', set.cursorStyle === 'block');
+    root.classList.toggle('fx-nofold', !set.foldArrows);
+    root.classList.toggle('fx-noguides', !set.guides);
+    // editor theme (file-explorer.css: #fx[data-fx-theme=…]); "auto" follows the app's light/dark
+    if (set.theme && set.theme !== 'auto') root.dataset.fxTheme = set.theme;
+    else delete root.dataset.fxTheme;
+    matrixRain(set.theme === 'matrix' && set.rain);
+    st.tabs.forEach(t => t.ed?.refresh());
+  }
+  function zoom(step) {
+    st.font = step === 0 ? 12.5 : Math.max(9, Math.min(24, st.font + step));
+    try { localStorage.setItem('fx-font', String(st.font)); } catch {}
+    applyFont();
+    status(`Font size ${st.font}px`, 'ok');
+  }
+  applyFont();
+  // ⌘ / Ctrl + scroll wheel (or trackpad pinch) over the editor changes the font size
+  let wheelAcc = 0;
+  viewEl.addEventListener('wheel', e => {
+    if (!set.wheelZoom || !(e.metaKey || e.ctrlKey)) return;
+    e.preventDefault();
+    wheelAcc += e.deltaY;
+    if (Math.abs(wheelAcc) < 40) return;
+    zoom(wheelAcc < 0 ? 0.5 : -0.5);
+    wheelAcc = 0;
+  }, { passive: false });
+
+  /** CodeMirror options that come from the settings. */
+  const lineH = () => st.font * set.lineHeight;
+  function cmOpts() {
+    return {
+      lineNumbers: set.lineNumbers,
+      styleActiveLine: set.activeLine,
+      autoCloseBrackets: set.closeBrackets,
+      cursorBlinkRate: set.cursorBlink ? 530 : 0,
+      cursorScrollMargin: Math.round(set.scrollOff * lineH()),
+      rulers: set.ruler ? [{ column: +set.ruler, className: 'fx-ruler' }] : [],
+      highlightSelectionMatches: set.matchWords ? { minChars: 2, showToken: /[\w$]/, style: 'fx-same', annotateScrollbar: true, delay: 120 } : false,
+    };
+  }
+
+  // Show whitespace: dots for spaces and arrows for tabs, or only trailing ones.
+  const WS_ALL = {
+    name: 'fx-ws',
+    token(s) {
+      if (s.match(/^ +/)) return 'fx-sp';
+      if (s.match(/^\t+/)) return 'fx-tb';
+      s.next();
+      while (!s.eol() && !/[ \t]/.test(s.peek())) s.next();
+      return null;
+    },
+  };
+  const WS_TRAIL = {
+    name: 'fx-ws',
+    token(s) {
+      if (/^[ \t]+$/.test(s.string.slice(s.pos))) { s.skipToEnd(); return 'fx-trail'; }
+      s.next();
+      while (!s.eol() && !/^[ \t]+$/.test(s.string.slice(s.pos))) s.next();
+      return null;
+    },
+  };
+  function applyWhitespace(cm) {
+    if (cm.__ws) { cm.removeOverlay(cm.__ws); cm.__ws = null; }
+    const ov = set.whitespace === 'all' ? WS_ALL : set.whitespace === 'trailing' ? WS_TRAIL : null;
+    if (ov) { cm.addOverlay(ov); cm.__ws = ov; }
+  }
+
+  /** Re-apply every setting to the open editors, the tree and the look. */
+  function applySettings() {
+    applyFont();
+    for (const t of st.tabs) {
+      const cm = t.ed?.cm;
+      if (!cm) continue;
+      cm.operation(() => {
+        for (const [k, v] of Object.entries(cmOpts())) cm.setOption(k, v);
+        cm.setOption('autoCloseTags', set.closeTags && /php|html|xml|svg|twig|vue/.test(ext(t.path)));
+        applyWhitespace(cm);
+      });
+      cm.__sticky?.update();
+      if (!set.liveLint && t.probs) { t.probs = null; paintProbs(t); }
+      else if (set.liveLint && !t.probs) runLint(t);
+      cm.refresh();
+    }
+    renderTree();
+    renderProbs();
+  }
+
+  /**
+   * Autocomplete: the language's own suggestions (HTML tags/attributes, CSS
+   * properties, JS, SQL, PHP keywords and functions) plus words already in
+   * the file. Opens by itself after two letters, or with ⌃Space.
+   */
+  function smartHint(cm, opts) {
+    const cur = cm.getCursor();
+    const wordRe = /css|scss|less/.test(cm.getModeAt(cur).name || '') ? /[\w$-]+/ : /[\w$]+/;
+    let res = null;
+    for (const h of cm.getHelpers(cur, 'hint')) {
+      try { const r = h(cm, opts); if (r && r.list && r.list.length) { res = r; break; } } catch {}
+    }
+    if (!res) {
+      const words = cm.getHelpers(cur, 'hintWords').flat();
+      if (words.length) { try { res = CodeMirror.hint.fromList(cm, { words }); } catch {} }
+    }
+    let any = null;
+    try { any = CodeMirror.hint.anyword(cm, { word: wordRe, range: 2000 }); } catch {}
+    const typed = any ? cm.getRange(any.from, any.to) : '';
+    const text = it => typeof it === 'string' ? it : it.text;
+    let list = res?.list || [];
+    if (any && (!res || CodeMirror.cmpPos(res.from, any.from) === 0)) {
+      const seen = new Set(list.map(text));
+      list = list.concat(any.list.filter(w => w !== typed && !seen.has(w)));
+    }
+    list = list.filter(it => text(it) !== typed).slice(0, 80);
+    if (!list.length) return null;
+    return { list, from: res?.from || any.from, to: res?.to || any.to };
+  }
+
+  // ── Indent guides: a faint vertical line at every indent level ────────
+  const indentCols = (t, tabSize) => {
+    let n = 0;
+    for (const ch of t) { if (ch === ' ') n++; else if (ch === '\t') n += tabSize - (n % tabSize); else break; }
+    return n;
+  };
+  function indentGuides(cm) {
+    cm.on('renderLine', (c, line, elt) => {
+      const unit = c.getOption('indentWithTabs') ? c.getOption('tabSize') : c.getOption('indentUnit');
+      const tabSize = c.getOption('tabSize');
+      let cols;
+      if (line.text.trim()) cols = indentCols(line.text, tabSize);
+      else {
+        // blank line: continue the guides of the block it sits in
+        const n = c.getLineNumber(line);
+        let a = 0, b = 0;
+        for (let i = n - 1, k = 0; i >= 0 && k < 40; i--, k++) { const t = c.getLine(i); if (t.trim()) { a = indentCols(t, tabSize); break; } }
+        for (let i = n + 1, k = 0; i <= c.lastLine() && k < 40; i++, k++) { const t = c.getLine(i); if (t.trim()) { b = indentCols(t, tabSize); break; } }
+        cols = Math.min(a, b);
+      }
+      const levels = Math.floor(cols / unit);
+      if (!levels) return;
+      const step = unit * c.defaultCharWidth();
+      elt.style.backgroundImage = `repeating-linear-gradient(to right, var(--fx-guide) 0 1px, transparent 1px ${step}px)`;
+      elt.style.backgroundSize = `${levels * step}px 100%`;
+      elt.style.backgroundRepeat = 'no-repeat';
+      elt.style.backgroundOrigin = 'content-box';
+    });
+  }
+
+  // ── Where the cursor is: class › function, for the navigation bar ─────
+  const SYM_SKIP = /^(if|for|foreach|while|switch|catch|elseif|else|return|function|do|try|with|new|typeof|echo|print|isset|empty|array|list|match|fn|require|include|unset|exit|die)$/;
+  const DECL = [
+    [/\b(?:class|interface|trait|enum)\s+([A-Za-z_$][\w$]*)/, 'class'],
+    [/\bfunction\b\s*&?\s*\*?\s*([A-Za-z_$][\w$]*)\s*\(/, 'fn'],
+    [/^\s*(?:(?:export|default|const|let|var|static|async|public|private|protected|readonly)\s+)*([A-Za-z_$][\w$]*)\s*[:=]\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/, 'fn'],
+    [/^\s*(?:(?:static|async|public|private|protected|get|set)\s+)*([A-Za-z_$][\w$]*)\s*\([^)]*\)\s*(?::\s*[\w$|?<>\[\]]+\s*)?\{?\s*$/, 'fn'],
+  ];
+  function symbolsAt(cm, path, at = null) {
+    const e = ext(path);
+    const cur = at ?? cm.getCursor().line;
+    const out = [];
+    if (e === 'md' || e === 'markdown') {
+      for (let n = cur; n >= 0; n--) { const m = cm.getLine(n).match(/^#{1,6}\s+(.+)/); if (m) { out.push({ name: m[1].trim().slice(0, 60), line: n, kind: 'head' }); break; } }
+      return out;
+    }
+    if (!/^(php|phtml|inc|js|mjs|cjs|jsx|ts|tsx|vue)$/.test(e)) return out;
+    const tabSize = cm.getOption('tabSize');
+    const here = cm.getLine(cur);
+    let limit = here.trim() ? indentCols(here, tabSize) + 1 : Infinity;
+    for (let n = cur, stop = Math.max(0, cur - 4000); n >= stop && limit > 0; n--) {
+      const t = cm.getLine(n);
+      const tt = t.trim();
+      if (!tt || tt === '{' || tt.startsWith('*') || tt.startsWith('//') || tt.startsWith('/*')) continue;
+      const ind = indentCols(t, tabSize);
+      if (ind >= limit) continue;
+      limit = ind;
+      for (const [re, kind, i] of DECL.map((d, i) => [...d, i])) {
+        const m = t.match(re);
+        if (!m || SYM_SKIP.test(m[1])) continue;
+        // `add_action('init', function () {` is a call with a callback, not a declaration
+        if (i === 3 && /\bfunction\b|=>/.test(t)) break;
+        out.unshift({ name: m[1], line: n, kind });
+        break;
+      }
+    }
+    return out.slice(-3);
+  }
+
+  /**
+   * Sticky lines: while scrolling, the class / function you are inside stay
+   * pinned at the top of the editor. Click one to jump to it.
+   */
+  function stickyLines(cm, tab) {
+    const box = document.createElement('div');
+    box.className = 'fx-sticky';
+    box.hidden = true;
+    cm.getWrapperElement().appendChild(box);
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      if (!set.sticky) { box.hidden = true; return; }
+      const top = cm.lineAtHeight(cm.getScrollInfo().top + 2, 'local');
+      const syms = symbolsAt(cm, tab.path, top).filter(s => s.line < top).slice(-(+set.stickyMax || 3));
+      if (!syms.length) { box.hidden = true; return; }
+      const gw = cm.getGutterElement().offsetWidth;
+      box.style.setProperty('--gw', gw + 'px');
+      box.innerHTML = syms.map(s => `<div class="fx-sticky-l" data-line="${s.line}"><span class="fx-sticky-n">${s.line + 1}</span><span class="fx-sticky-t">${esc(cm.getLine(s.line).replace(/\t/g, '    '))}</span></div>`).join('');
+      box.hidden = false;
+    };
+    const later = () => { if (!raf) raf = requestAnimationFrame(update); };
+    cm.on('scroll', later);
+    cm.on('changes', later);
+    cm.on('refresh', later);
+    box.addEventListener('mousedown', e => {
+      const l = e.target.closest('.fx-sticky-l');
+      if (!l) return;
+      e.preventDefault();
+      const n = +l.dataset.line;
+      cm.setCursor(n, cm.getLine(n).search(/\S|$/));
+      cm.scrollTo(null, cm.heightAtLine(n, 'local') - 4);
+      cm.focus();
+    });
+    return { update: later };
+  }
+
+  /** Expand selection: word → inside brackets → with brackets → … (shrink goes back). */
+  function expandSelection(cm, tab) {
+    tab.selStack = tab.selStack || [];
+    const before = cm.listSelections().map(s => ({ anchor: s.anchor, head: s.head }));
+    if (!cm.somethingSelected()) {
+      cm.setSelections(cm.listSelections().map(s => { const w = cm.findWordAt(s.head); return { anchor: w.anchor, head: w.head }; }));
+    } else {
+      cm.execCommand('selectBetweenBrackets');
+    }
+    if (JSON.stringify(before) !== JSON.stringify(cm.listSelections())) tab.selStack.push(before);
+  }
+  function shrinkSelection(cm, tab) {
+    const prev = tab.selStack?.pop();
+    if (prev) cm.setSelections(prev);
+  }
+
+  function reverseLines(cm) {
+    const Pos = CodeMirror.Pos;
+    cm.operation(() => {
+      const ranges = cm.somethingSelected() ? cm.listSelections() : [{ anchor: Pos(cm.firstLine(), 0), head: Pos(cm.lastLine(), 0) }];
+      for (const s of ranges) {
+        const a = Math.min(s.anchor.line, s.head.line), b = Math.max(s.anchor.line, s.head.line);
+        const lines = [];
+        for (let n = a; n <= b; n++) lines.push(cm.getLine(n));
+        cm.replaceRange(lines.reverse().join('\n'), Pos(a, 0), Pos(b, cm.getLine(b).length));
+      }
+    });
+  }
+
+  // ── Problems: PHP syntax (php -l, a moment after you stop typing) and JSON ─
+  const LINT_PHP = /^(php|phtml|inc)$/;
+  function scheduleLint(tab) {
+    clearTimeout(tab.lintT);
+    if (set.liveLint) tab.lintT = setTimeout(() => runLint(tab), 1000);
+  }
+  async function runLint(tab) {
+    if (!set.liveLint) return;
+    const cm = tab.ed?.cm;
+    if (!cm || !st.tabs.includes(tab)) return;
+    const e = ext(tab.path);
+    const text = cm.getValue();
+    let probs;
+    if (e === 'json' || e === 'map') {
+      probs = [];
+      if (text.trim()) {
+        try { JSON.parse(text); } catch (err) {
+          const at = err.message.match(/position (\d+)/);
+          const lc = err.message.match(/line (\d+) column (\d+)/);
+          const line = lc ? +lc[1] - 1 : at ? cm.posFromIndex(+at[1]).line : 0;
+          probs.push({ line, msg: err.message.replace(/^JSON\.parse: /, '') });
+        }
+      }
+    } else if (LINT_PHP.test(e)) {
+      if (text.length > 2000000) return;
+      const seq = tab.lintSeq = (tab.lintSeq || 0) + 1;
+      const r = await call('fm_lint', { content: text });
+      if (seq !== tab.lintSeq || !st.tabs.includes(tab) || !r.ok) return;
+      probs = [];
+      if (r.error) {
+        const ln = +(r.error.match(/line (\d+)/) || [])[1];
+        probs.push({ line: ln ? ln - 1 : 0, msg: r.error });
+      }
+    } else return;
+    tab.probs = probs;
+    paintProbs(tab);
+  }
+  function paintProbs(tab) {
+    const cm = tab.ed?.cm;
+    if (!cm) return;
+    (tab.probMarks || []).forEach(h => { cm.removeLineClass(h, 'wrap', 'fx-err-line'); cm.removeLineClass(h, 'gutter', 'fx-err-gut'); });
+    tab.probMarks = [];
+    const list = (tab.probs || []).filter(p => p.line <= cm.lastLine());
+    for (const p of list) {
+      tab.probMarks.push(cm.addLineClass(p.line, 'wrap', 'fx-err-line'));
+      cm.addLineClass(p.line, 'gutter', 'fx-err-gut');
+    }
+    if (cm.annotateScrollbar) {
+      tab.probAnn = tab.probAnn || cm.annotateScrollbar('fx-err-mark');
+      tab.probAnn.update(list.map(p => ({ from: CodeMirror.Pos(p.line, 0), to: CodeMirror.Pos(p.line, 0) })));
+    }
+    if (tab === st.active) renderProbs();
+  }
+  function renderProbs() {
+    const b = $('#fx-probs');
+    const list = st.active?.probs;
+    if (!list) { b.hidden = true; return; }
+    b.hidden = false;
+    b.className = 'fx-probs ' + (list.length ? 'bad' : 'ok');
+    b.innerHTML = list.length
+      ? `<svg><use href="#i-bug"/></svg>${list.length} problem${list.length === 1 ? '' : 's'}`
+      : '<svg><use href="#i-check"/></svg>';
+    b.title = list.length ? list.map(p => `Line ${p.line + 1}: ${p.msg}`).join('\n') : 'No syntax errors';
+  }
+  $('#fx-probs').addEventListener('click', () => {
+    const tab = st.active, cm = tab?.ed?.cm, list = tab?.probs;
+    if (!cm || !list?.length) return;
+    tab.probAt = ((tab.probAt ?? -1) + 1) % list.length;
+    const p = list[tab.probAt];
+    cm.setCursor(p.line, 0);
+    cm.scrollIntoView(null, 120);
+    cm.focus();
+    status(`Line ${p.line + 1}: ${p.msg}`, 'err');
+  });
 
   /** One editor wrapper so CodeMirror and the textarea fallback look the same to the rest. */
   function makeEditor(pane, tab, text) {
@@ -565,17 +1251,17 @@ const fx = (() => {
       const cm = CodeMirror(pane, {
         value: text,
         mode,
-        lineNumbers: true,
         lineWrapping: st.wrap,
         indentUnit: indent.size,
         tabSize: indent.tabs ? 4 : indent.size,
         indentWithTabs: indent.tabs,
         lineSeparator: tab.eol === 'CRLF' ? '\r\n' : null,
         matchBrackets: true,
-        autoCloseBrackets: true,
-        autoCloseTags: /php|html|xml|svg|twig|vue/.test(ext(tab.path)),
-        styleActiveLine: true,
+        autoCloseTags: set.closeTags && /php|html|xml|svg|twig|vue/.test(ext(tab.path)),
         readOnly,
+        // line numbers, active line, auto-close brackets, cursor, ruler,
+        // matching words — from the editor settings (⚙)
+        ...cmOpts(),
         // Folding: braces / tags / markdown headings from the mode, plus
         // multi-line comments; files without either (YAML, .txt) fold by indent.
         // Our own gutter (see foldMarkers) marks both ends of every block.
@@ -585,34 +1271,56 @@ const fx = (() => {
           widget: '⋯',
           minFoldSize: 1,
         },
-        extraKeys: {
-          // From the first or the last line of a block.
-          'Cmd-Alt-[': c => c.__fx?.foldAt(c.getCursor().line, 'fold'),
-          'Shift-Ctrl-[': c => c.__fx?.foldAt(c.getCursor().line, 'fold'),
-          'Cmd-Alt-]': c => c.__fx?.foldAt(c.getCursor().line, 'unfold'),
-          'Shift-Ctrl-]': c => c.__fx?.foldAt(c.getCursor().line, 'unfold'),
-          'Cmd-K Cmd-0': 'foldAll', 'Ctrl-K Ctrl-0': 'foldAll',
-          'Cmd-K Cmd-J': 'unfoldAll', 'Ctrl-K Ctrl-J': 'unfoldAll',
-          'Cmd-S': () => save(tab), 'Ctrl-S': () => save(tab),
-          'Cmd-/': 'toggleComment', 'Ctrl-/': 'toggleComment',
-          'Cmd-F': 'findPersistent', 'Ctrl-F': 'findPersistent',
-          'Cmd-Alt-F': 'replace', 'Shift-Ctrl-F': 'replace',
-          'Cmd-L': 'jumpToLine', 'Ctrl-L': 'jumpToLine',
-          'Tab': c => c.somethingSelected() ? c.indentSelection('add') : c.execCommand(indent.tabs ? 'insertTab' : 'insertSoftTab'),
-          'Shift-Tab': c => c.indentSelection('subtract'),
-        },
+        // inside #fx so the list takes the editor theme (and shows in full screen)
+        hintOptions: { hint: smartHint, completeSingle: false, closeOnUnfocus: true, container: root },
+        // ⌥-click adds a cursor (as in VS Code), ⇧⌥-drag selects a column; ⌘/Ctrl-click on a
+        // name goes to its definition (attachNav), elsewhere it adds a cursor too
+        configureMouse: (c, repeat, ev) => ev.altKey && ev.shiftKey ? { unit: 'rectangle' } : ev.altKey ? { addNew: true } : {},
+        extraKeys: editorKeys(tab),
       });
       cm.__fx = foldMarkers(cm, foldFinder(mode));
+      indentGuides(cm);
+      applyWhitespace(cm);
+      cm.__sticky = stickyLines(cm, tab);
+      attachNav(cm, tab);
       let gen = cm.changeGeneration(true);
-      cm.on('changes', () => setDirty(tab, !cm.isClean(gen)));
-      cm.on('cursorActivity', () => { if (st.active === tab) renderStatus(); });
+      cm.on('changes', () => { setDirty(tab, !cm.isClean(gen)); scheduleLint(tab); });
+      let symT = null;
+      cm.on('cursorActivity', () => {
+        if (st.active !== tab) return;
+        renderStatus();
+        clearTimeout(symT);
+        symT = setTimeout(() => {
+          const s = symbolsAt(cm, tab.path);
+          if (s.map(x => x.name).join() !== (tab.symbol || []).map(x => x.name).join()) { tab.symbol = s; renderCrumbs(); }
+        }, 120);
+      });
+      setTimeout(() => runLint(tab), 300);
+      // Open suggestions by themselves after two word characters (not in comments/strings).
+      const markup = /php|html|xml|svg|twig|vue/.test(ext(tab.path));
+      cm.on('inputRead', (c, ch) => {
+        if (!set.autoComplete || c.state.completionActive || c.getOption('readOnly') || ch.origin !== '+input') return;
+        const t = ch.text.join('');
+        const cur = c.getCursor();
+        const tok = c.getTokenAt(cur);
+        if (/comment|string/.test(tok.type || '') && !(markup && t === '<')) return;
+        if (t === '<' && markup) { c.showHint(); return; }
+        if (!/^[\w$]$/.test(t)) return;
+        const m = c.getLine(cur.line).slice(0, cur.ch).match(/[\w$-]+$/);
+        if (m && m[0].length >= set.completeMin) c.showHint();
+      });
       return {
         get: () => cm.getValue(),
         set: v => { cm.setValue(v); gen = cm.changeGeneration(true); },
         clean: () => { gen = cm.changeGeneration(true); },
         focus: () => cm.focus(),
         refresh: () => cm.refresh(),
-        cursor: () => { const c = cm.getCursor(); return `Ln ${c.line + 1}, Col ${c.ch + 1}`; },
+        cursor: () => {
+          const c = cm.getCursor();
+          const n = cm.listSelections().length;
+          const chars = n === 1 ? cm.getSelection().length : 0;
+          return `Ln ${c.line + 1}, Col ${c.ch + 1}${n > 1 ? ` (${n} cursors)` : chars ? ` (${chars} selected)` : ''}`;
+        },
         wrap: on => cm.setOption('lineWrapping', on),
         find: () => cm.execCommand('findPersistent'),
         cm,
@@ -672,12 +1380,17 @@ const fx = (() => {
     tab.pane.className = 'fx-pane';
     viewEl.appendChild(tab.pane);
     st.tabs.push(tab);
+    // Settings → Tabs: past the limit, close the least recently used saved tab
+    if (set.maxTabs && st.tabs.length > set.maxTabs) {
+      const old = st.tabs.filter(t => t !== tab && !t.dirty && t !== st.active).sort((a, b) => (a.used || 0) - (b.used || 0))[0];
+      if (old) closeTab(old, true);
+    }
     tab.tabEl = document.createElement('div');
     tab.tabEl.className = 'fx-tab';
     tab.tabEl.setAttribute('role', 'tab');
     tabsEl.appendChild(tab.tabEl);
     updateTab(tab);
-    tab.pane.innerHTML = '<div class="fx-info"><span class="spin"></span></div>';
+    tab.pane.innerHTML = skelCode();
     activate(tab, false);
 
     const [r] = await Promise.all([get('fm_read', { path: p }), loadCM()]);
@@ -734,6 +1447,7 @@ const fx = (() => {
 
   function activate(tab, focus = true) {
     st.active = tab;
+    if (tab) tab.used = Date.now();
     st.tabs.forEach(t => {
       t.pane.classList.toggle('active', t === tab);
       t.tabEl.classList.toggle('active', t === tab);
@@ -763,6 +1477,7 @@ const fx = (() => {
     const i = st.tabs.indexOf(tab);
     if (i < 0) return true;
     st.tabs.splice(i, 1);
+    st.closed = [tab.path, ...st.closed.filter(p => p !== tab.path)].slice(0, 20);
     tab.pane.remove();
     tab.tabEl.remove();
     rowOf(tab.path)?.classList.remove('open-file');
@@ -787,12 +1502,44 @@ const fx = (() => {
   });
 
   // ── Save ─────────────────────────────────────────────────────────────
+  /**
+   * Settings → On save: strip trailing spaces (not on the cursor's line, not
+   * in Markdown where two spaces mean a line break), drop blank lines at the
+   * end, end with exactly one newline. Done in the editor, so ⌘Z undoes it.
+   */
+  function beforeSave(tab) {
+    const cm = tab.ed?.cm;
+    if (!cm || !(set.trimTrailing || set.trimEofBlank || set.finalNewline)) return;
+    const Pos = CodeMirror.Pos;
+    cm.operation(() => {
+      if (set.trimTrailing && !/^(md|markdown)$/.test(ext(tab.path))) {
+        const curLines = new Set(cm.listSelections().map(s => s.head.line));
+        for (let n = cm.lastLine(); n >= 0; n--) {
+          if (curLines.has(n)) continue;
+          const t = cm.getLine(n);
+          const m = t.match(/[ \t]+$/);
+          if (m) cm.replaceRange('', Pos(n, t.length - m[0].length), Pos(n, t.length), '+trim');
+        }
+      }
+      if (set.trimEofBlank) {
+        let last = cm.lastLine();
+        while (last > 0 && !cm.getLine(last).trim() && !cm.getLine(last - 1).trim()) last--;
+        if (last < cm.lastLine()) cm.replaceRange('', Pos(last, cm.getLine(last).length), Pos(cm.lastLine(), cm.getLine(cm.lastLine()).length), '+trim');
+      }
+      if (set.finalNewline && cm.getLine(cm.lastLine()) !== '' && cm.getValue() !== '') {
+        cm.replaceRange('\n', Pos(cm.lastLine(), cm.getLine(cm.lastLine()).length), null, '+trim');
+      }
+    });
+  }
+
   async function save(tab = st.active, force = false) {
     if (!tab?.ed || tab.kind !== 'text') return false;
     if (!tab.writable) { status('This file is read-only — change its permissions first', 'err'); return false; }
+    if (!force) beforeSave(tab);
     const content = tab.ed.get();
     status('Saving…');
     const r = await call('fm_save', { path: tab.path, content, hash: tab.hash || '', force });
+    symCache.clear();                       // the server re-indexed this file
     if (!r.ok) { status(r.error, 'err'); toast(r.error, 'err'); return false; }
 
     if (r.conflict) {
@@ -853,47 +1600,243 @@ const fx = (() => {
     if (kind === 'ok') msgTimer = setTimeout(() => { el.textContent = ''; }, 4000);
   }
 
-  function renderChrome() { renderCrumbs(); renderStatus(); }
+  function renderChrome() {
+    const t = st.active;
+    if (t?.ed?.cm && !t.symbol) t.symbol = symbolsAt(t.ed.cm, t.path);
+    renderCrumbs(); renderStatus(); renderProbs();
+  }
 
+  /** Navigation bar: site › folders › file › class › function at the cursor. */
   function renderCrumbs() {
     const tab = st.active;
     const el = $('#fx-crumbs');
-    if (!tab) { el.innerHTML = ''; return; }
-    const parts = tab.path.split('/');
-    el.innerHTML = `<span class="fx-crumb" data-p="">${esc(st.site)}</span>`
-      + parts.map((n, i) => `<span class="fx-crumb-sep">/</span><span class="fx-crumb" data-p="${esc(parts.slice(0, i + 1).join('/'))}">${esc(n)}</span>`).join('')
-      + (tab.writable === false ? '<span class="fx-badge">read-only</span>' : '');
+    const sep = '<svg class="fx-crumb-sep"><use href="#i-chevr"/></svg>';
+    let h = `<span class="fx-crumb site" data-p="" title="${esc(st.info?.root || st.site)} — click for its files, double-click to show in the tree"><i></i>${esc(st.site || 'Files')}</span>`;
+    if (tab) {
+      const parts = tab.path.split('/');
+      h += parts.map((n, i) => {
+        const last = i === parts.length - 1;
+        return sep + `<span class="fx-crumb ${last ? 'file' : ''}" data-p="${esc(parts.slice(0, i + 1).join('/'))}">${last ? fileIcon(n, false) : ''}${esc(n)}</span>`;
+      }).join('');
+      h += (tab.symbol || []).map(s => sep + `<span class="fx-crumb sym" data-line="${s.line}" title="Outline of this file">`
+        + `<b class="fx-sym ${s.kind}">${s.kind === 'class' ? 'C' : s.kind === 'head' ? '#' : 'ƒ'}</b>${esc(s.name)}${s.kind === 'fn' ? '()' : ''}</span>`).join('');
+      if (tab.writable === false) h += '<span class="fx-badge">read-only</span>';
+    }
+    el.innerHTML = h;
   }
   $('#fx-crumbs').addEventListener('click', e => {
     const c = e.target.closest('.fx-crumb');
-    if (c) c.dataset.p ? reveal(c.dataset.p) : (treeEl.scrollTop = 0);
+    if (!c) return;
+    if (cp.anchor === c && !cpop.hidden) { closeCrumbPop(); return; }       // click again: close
+    if (c.dataset.line) { crumbOutline(c); return; }
+    const p = c.dataset.p || '';
+    const isFile = c.classList.contains('file');
+    // the open file: what is defined at its top level (functions, classes, constants), like PhpStorm
+    if (isFile && st.active?.path === p && st.active.ed?.cm && OUTLINE_EXT.test(ext(p))) { crumbOutline(c, true); return; }
+    // a folder lists itself (the next part highlighted); other files list their folder
+    const next = c.nextElementSibling?.nextElementSibling?.dataset?.p || '';
+    crumbDir(c, isFile ? parent(p) : p, isFile ? p : next);
   });
+  // double-click a folder or file: show it in the file tree
+  $('#fx-crumbs').addEventListener('dblclick', e => {
+    const c = e.target.closest('.fx-crumb');
+    if (!c || c.dataset.line) return;
+    closeCrumbPop();
+    if (c.dataset.p) reveal(c.dataset.p); else treeEl.scrollTop = 0;
+  });
+  // Click a part of the navigation bar: a list of what's inside it (like an
+  // IDE's navigation bar). Folders open in place, files open in the editor,
+  // a class / function shows the file's outline.
+  const cpop = document.createElement('div');
+  cpop.className = 'fx-cpop';
+  cpop.hidden = true;
+  cpop.setAttribute('role', 'listbox');
+  root.appendChild(cpop);
+  const cp = { mode: 'dir', dir: '', rows: [], on: 0, q: '', anchor: null, mark: '' };
+  function closeCrumbPop() { cpop.hidden = true; cp.anchor?.classList.remove('on'); cp.anchor = null; }
+
+  async function crumbDir(anchor, dir, mark = '') {
+    Object.assign(cp, { mode: 'dir', dir, mark, q: '', on: 0, anchor });
+    cpop.innerHTML = '<div class="fx-cpop-load">' + skelTree(0, 5) + '</div>';
+    showCrumbPop();
+    const d = await loadDir(dir);
+    if (cp.anchor !== anchor || cp.dir !== dir) return;
+    if (!d) { cpop.innerHTML = '<div class="fx-fr-none">Could not open this folder</div>'; return; }
+    cp.rows = d.items
+      .filter(it => set.hidden || !it.name.startsWith('.'))
+      .map(it => ({ name: it.name, dir: it.dir, path: join(dir, it.name) }));
+    cp.on = Math.max(0, cp.rows.findIndex(r => r.path === mark));
+    renderCrumbPop();
+  }
+  /** The file's outline; $top: only what is at the top level (the file part of the bar). */
+  function crumbOutline(anchor, top = false) {
+    const tab = st.active, cm = tab?.ed?.cm;
+    if (!cm) return;
+    const cur = (tab.symbol || []).map(s => s.line);
+    const rows = outline(cm, tab.path).filter(r => !top || r.depth === 0);
+    Object.assign(cp, { mode: 'sym', q: '', anchor, rows });
+    const want = top ? cur[0] : cur[cur.length - 1];
+    cp.on = Math.max(0, rows.findIndex(r => r.line === want));
+    showCrumbPop();
+    renderCrumbPop();
+  }
+  function showCrumbPop() {
+    $$('.fx-crumb.on', root).forEach(c => c.classList.remove('on'));
+    cp.anchor?.classList.add('on');
+    cpop.hidden = false;
+    placeCrumbPop();
+  }
+  function placeCrumbPop() {
+    if (!cp.anchor) return;
+    const fr = root.getBoundingClientRect(), r = cp.anchor.getBoundingClientRect();
+    cpop.style.left = Math.max(8, Math.min(r.left - fr.left - 4, fr.width - cpop.offsetWidth - 8)) + 'px';
+    cpop.style.top = (r.bottom - fr.top + 4) + 'px';
+  }
+  function cpVisible() {
+    const q = cp.q.toLowerCase();
+    return cp.rows.map((r, i) => ({ r, i })).filter(x => !q || x.r.name.toLowerCase().includes(q));
+  }
+  function renderCrumbPop() {
+    const list = cpVisible();
+    if (!list.some(x => x.i === cp.on) && list.length) cp.on = list[0].i;
+    const head = cp.mode === 'dir'
+      ? `<div class="fx-cpop-hd">${cp.dir ? `<button class="fx-cpop-up" data-up title="Up one folder (←)"><svg><use href="#i-chevl"/></svg></button>` : ''}<span>${esc(cp.dir ? base(cp.dir) : st.site)}</span>${cp.q ? `<em>${esc(cp.q)}</em>` : ''}</div>`
+      : (cp.q ? `<div class="fx-cpop-hd"><span>Outline</span><em>${esc(cp.q)}</em></div>` : '');
+    const rows = list.map(({ r, i }) => cp.mode === 'dir'
+      ? `<div class="fx-cpop-r ${i === cp.on ? 'on' : ''} ${r.dir && DEP_DIRS.has(r.name) ? 'dep' : ''} ${r.path === cp.mark ? 'cur' : ''}" data-i="${i}" role="option">${fileIcon(r.name, r.dir)}<span class="fx-cpop-n">${esc(r.name)}</span>${r.dir ? '<svg class="fx-cpop-in"><use href="#i-chevr"/></svg>' : ''}</div>`
+      : `<div class="fx-cpop-r ${i === cp.on ? 'on' : ''}" data-i="${i}" role="option" style="--d:${r.depth}"><b class="fx-sym ${r.kind}">${r.kind === 'class' ? 'C' : r.kind === 'head' ? '#' : r.kind === 'var' ? 'V' : 'ƒ'}</b><span class="fx-cpop-n">${esc(r.name)}${r.kind === 'fn' ? '()' : ''}</span><small>${r.line + 1}</small></div>`).join('');
+    cpop.innerHTML = head + `<div class="fx-cpop-list">${rows || `<div class="fx-fr-none">${cp.q ? 'No matches' : cp.mode === 'dir' ? 'Empty folder' : 'Nothing defined at the top of this file'}</div>`}</div>`;
+    $('.fx-cpop-r.on', cpop)?.scrollIntoView({ block: 'nearest' });
+    placeCrumbPop();
+  }
+  function pickCrumbRow(i, into = false) {
+    const r = cp.rows[i];
+    if (!r) return;
+    if (cp.mode === 'sym') {
+      const cm = st.active?.ed?.cm;
+      closeCrumbPop();
+      if (cm) { pushNav(); cm.setCursor(r.line, cm.getLine(r.line).search(/\S|$/)); cm.scrollIntoView(null, 120); cm.focus(); }
+      return;
+    }
+    if (r.dir) { crumbDir(cp.anchor, r.path); return; }
+    if (into) return;
+    closeCrumbPop();
+    openFile(r.path);
+  }
+  cpop.addEventListener('mousedown', e => e.preventDefault());       // keep the keyboard focus where it is
+  cpop.addEventListener('click', e => {
+    if (e.target.closest('[data-up]')) { crumbDir(cp.anchor, parent(cp.dir), cp.dir); return; }
+    const r = e.target.closest('[data-i]');
+    if (r) pickCrumbRow(+r.dataset.i);
+  });
+  cpop.addEventListener('mousemove', e => {
+    const r = e.target.closest('[data-i]');
+    if (r && +r.dataset.i !== cp.on) { cp.on = +r.dataset.i; $$('.fx-cpop-r', cpop).forEach(x => x.classList.toggle('on', x === r)); }
+  });
+  document.addEventListener('mousedown', e => {
+    if (!cpop.hidden && !cpop.contains(e.target) && !e.target.closest('.fx-crumb')) closeCrumbPop();
+  }, true);
+  document.addEventListener('keydown', e => {
+    if (cpop.hidden) return;
+    const list = cpVisible().map(x => x.i);
+    const at = list.indexOf(cp.on);
+    const k = e.key;
+    let used = true;
+    if (k === 'Escape') { if (cp.q) { cp.q = ''; renderCrumbPop(); } else closeCrumbPop(); }
+    else if (k === 'ArrowDown' || k === 'ArrowUp') { cp.on = list[Math.max(0, Math.min(list.length - 1, at + (k === 'ArrowDown' ? 1 : -1)))] ?? cp.on; renderCrumbPop(); }
+    else if (k === 'Enter') pickCrumbRow(cp.on);
+    else if (k === 'ArrowRight' && cp.mode === 'dir') pickCrumbRow(cp.on, true);
+    else if (k === 'ArrowLeft' && cp.mode === 'dir' && cp.dir) crumbDir(cp.anchor, parent(cp.dir), cp.dir);
+    else if (k === 'Backspace' && cp.q) { cp.q = cp.q.slice(0, -1); renderCrumbPop(); }
+    else if (k.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) { cp.q += k; renderCrumbPop(); }   // type to filter
+    else used = false;
+    if (used) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  window.addEventListener('resize', closeCrumbPop);
+
+  const OUTLINE_EXT = /^(php|phtml|inc|js|mjs|cjs|jsx|ts|tsx|vue|md|markdown)$/;
+  // constants / variables: top-level `const X =` (JS), `const X =` / define('X') (PHP), class constants
+  const VAR_DECL = [
+    /^(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=/,
+    /^(?:(?:public|protected|private|final)\s+)*const\s+(?:\w+\s+)?([A-Za-z_]\w*)\s*=/,
+    /^define\s*\(\s*['"]([A-Za-z_]\w*)['"]/,
+  ];
+  /** Classes, functions and constants of a file (or Markdown headings), nested by indentation. */
+  function outline(cm, path) {
+    const e = ext(path), out = [];
+    const n = Math.min(cm.lineCount(), 20000);
+    if (e === 'md' || e === 'markdown') {
+      for (let i = 0; i < n; i++) { const m = cm.getLine(i).match(/^(#{1,6})\s+(.+)/); if (m) out.push({ name: m[2].trim().slice(0, 80), line: i, kind: 'head', depth: m[1].length - 1 }); }
+      return out;
+    }
+    if (!/^(php|phtml|inc|js|mjs|cjs|jsx|ts|tsx|vue)$/.test(e)) return out;
+    const tabSize = cm.getOption('tabSize');
+    const stack = [];        // [indent, kind]
+    let inDoc = false;
+    for (let i = 0; i < n && out.length < 2000; i++) {
+      const t = cm.getLine(i), tt = t.trim();
+      if (inDoc) { if (tt.includes('*/')) inDoc = false; continue; }
+      if (tt.startsWith('/*')) { inDoc = !tt.includes('*/'); continue; }
+      if (!tt || tt.startsWith('*') || tt.startsWith('//') || tt.startsWith('#')) continue;
+      const ind = indentCols(t, tabSize);
+      let found = false;
+      for (const [re, kind, k] of DECL.map((d, k) => [...d, k])) {
+        const m = t.match(re);
+        if (!m || SYM_SKIP.test(m[1])) continue;
+        if (k === 3 && (/\bfunction\b|=>/.test(t) || !stack.length || stack[stack.length - 1][1] !== 'class')) break;   // calls, not methods
+        if (k === 2 && ind > 0 && !stack.length) break;
+        while (stack.length && stack[stack.length - 1][0] >= ind) stack.pop();
+        out.push({ name: m[1], line: i, kind, depth: stack.length });
+        stack.push([ind, kind]);
+        found = true;
+        break;
+      }
+      if (found) continue;
+      // a constant / variable: at the top level, or a constant right inside a class
+      const m = VAR_DECL.map(re => tt.match(re)).find(Boolean);
+      if (!m) continue;
+      let d = stack.length;                       // its parent: the last open block indented less
+      while (d && stack[d - 1][0] >= ind) d--;
+      const inClass = d && stack[d - 1][1] === 'class';
+      if (ind > 0 && !inClass) continue;
+      if (inClass && !/\bconst\b/.test(tt)) continue;
+      stack.length = d;
+      out.push({ name: m[1], line: i, kind: 'var', depth: d });
+    }
+    return out;
+  }
 
   function renderStatus() {
     const el = $('#fx-status');
     const tab = st.active;
     const keep = $('.fx-st-msg', el);
     const msg = keep ? [keep.textContent, keep.className] : ['', 'fx-st-msg'];
-    if (!tab) { el.innerHTML = ''; return; }
-    const bits = [];
-    if (tab.kind === 'text' && tab.ed) {
-      bits.push(`<span class="fx-st">${esc(langOf(tab.path)[1])}</span>`,
-        `<span class="fx-st" data-k="cur">${tab.ed.cursor()}</span>`,
-        `<span class="fx-st">${tab.indent?.tabs ? 'Tabs' : `Spaces: ${tab.indent?.size || 4}`}</span>`,
+    // Information only, like an IDE: message on the left; file facts on the
+    // right (language, position, indentation are clickable pickers).
+    const bits = [`<span class="${msg[1]}">${esc(msg[0])}</span>`];
+    if (idx.site === st.site && idx.running && !idx.done) {
+      bits.push(`<span class="fx-st fx-st-idx" title="Building the code index for ⌘-click and hover docs — they work for indexed files already">Indexing… ${idx.pending ? idx.pending + ' files' : ''}</span>`);
+    } else if (idx.site === st.site && idx.error) {
+      bits.push(`<span class="fx-st warn" title="${esc(idx.error)}">Code index off</span>`);
+    }
+    const run = tm.list.filter(s => s.job).length;
+    if (run) bits.push(`<button class="fx-st run" data-k="term" title="Show the terminal">${run} running</button>`);
+    if (tab?.kind === 'text' && tab.ed) {
+      const cmOn = !!tab.ed.cm;
+      const sb = (k, label, title) => cmOn ? `<button class="fx-st" data-k="${k}" title="${esc(title)}">${label}</button>` : `<span class="fx-st">${label}</span>`;
+      if (tab.writable === false) bits.push('<span class="fx-st" title="Read-only — change its permissions to edit"><svg><use href="#i-lock"/></svg></span>');
+      bits.push(sb('goto', tab.ed.cursor().replace(/^Ln (\d+), Col (\d+)/, '$1:$2'), `Line:column — go to line (${keyOf('Go to line…')})`),
         `<span class="fx-st">${tab.eol}</span>`,
-        `<span class="fx-st">${fmtB(tab.size)}</span>`,
-        `<button class="fx-st ${st.wrap ? 'on' : ''}" data-k="wrap" title="Wrap long lines">Wrap</button>`);
-      if (window.CodeMirror) bits.push(`<button class="fx-st" data-k="find" title="Find and replace (${MOD}F)">Find</button>`,
-        `<button class="fx-st" data-k="fold" title="Collapse every block (${IS_MAC ? '⌘K ⌘0' : 'Ctrl+K Ctrl+0'})">Collapse all</button>`,
-        `<button class="fx-st" data-k="unfold" title="Expand every block (${IS_MAC ? '⌘K ⌘J' : 'Ctrl+K Ctrl+J'})">Expand all</button>`);
-      if (tab.svg) bits.push(`<button class="fx-st" data-k="svg" title="Show the SVG as an image">Preview</button>`);
-    } else if (tab.kind) {
+        '<span class="fx-st">UTF-8</span>',
+        sb('indent', tab.indent?.tabs ? 'Tab' : `${tab.indent?.size || 4} spaces`, 'Indentation'),
+        sb('lang', esc((tab.lang || langOf(tab.path))[1]), 'Language mode'),
+        `<span class="fx-st">${fmtB(tab.size)}</span>`);
+      if (tab.svg) bits.push('<button class="fx-st" data-k="svg" title="Show the SVG as an image">Preview</button>');
+      if (tab.dirty && tab.writable) bits.push(`<button class="fx-btn ink fx-st-save" data-k="save">Save <span>${MOD}S</span></button>`);
+    } else if (tab?.kind) {
       bits.push(`<span class="fx-st">${esc(tab.mime || tab.kind)}</span>`, `<span class="fx-st">${fmtB(tab.size)}</span>`);
       if (tab.dims) bits.push(`<span class="fx-st">${tab.dims}</span>`);
     }
-    bits.push(`<span class="${msg[1]}">${esc(msg[0])}</span>`);
-    bits.push(`<a class="fx-btn" href="${dlUrl(tab.path)}" title="Download"><svg><use href="#i-download"/></svg></a>`);
-    if (tab.kind === 'text') bits.push(`<button class="fx-btn ink" data-k="save" ${tab.dirty && tab.writable ? '' : 'disabled'}>Save <span style="opacity:.6;font-weight:500">${MOD}S</span></button>`);
     el.innerHTML = bits.join('');
   }
 
@@ -907,12 +1850,13 @@ const fx = (() => {
       const cm = tab.ed?.cm;
       if (cm) { cm.operation(() => cm.execCommand(k === 'fold' ? 'foldAll' : 'unfoldAll')); cm.focus(); }
     }
-    if (k === 'wrap') {
-      st.wrap = !st.wrap;
-      try { localStorage.setItem('fx-wrap', st.wrap ? '1' : '0'); } catch {}
-      st.tabs.forEach(t => t.ed?.wrap(st.wrap));
-      renderStatus();
-    }
+    if (k === 'wrap') toggleWrap();
+    if (k === 'goto') { tab.ed?.cm?.focus(); tab.ed?.cm?.execCommand('jumpToLine'); }
+    if (k === 'cmds') openCmds();
+    if (k === 'term') showTerm(true);
+    const at = e.target.closest('[data-k]').getBoundingClientRect();
+    if (k === 'indent') indentMenu(at.left, at.top);
+    if (k === 'lang') langMenu(at.left, at.top);
     if (k === 'svg') {
       dialog({ title: base(tab.path), html: `<img class="fx-media" style="max-height:50vh;display:block;margin:0 auto" src="${rawUrl(tab.path)}" alt="">`,
         buttons: [{ label: 'Close', value: null, cls: 'ink', focus: true }] });
@@ -930,9 +1874,10 @@ const fx = (() => {
       `<button class="fx-mi ${cls}" data-m="${k}"><svg><use href="#i-${ic}"/></svg>${label}${kbd ? `<span class="fx-mi-k">${kbd}</span>` : ''}</button>`;
     const div = '<div class="fx-mdiv"></div>';
     const h = [];
-    if (p != null && !dir) h.push(it('open', 'edit', 'Open'), div);
+    if (p != null && !dir) h.push(it('open', 'edit', 'Open'), it('term', 'terminal', 'Open in terminal'), div);
     if (dir) h.push(it('new-file', 'file-plus', 'New file…'), it('new-folder', 'folder-plus', 'New folder…'),
-      it('up-files', 'upload', 'Upload files…'), it('up-dir', 'upload', 'Upload folder…'), div);
+      it('up-files', 'upload', 'Upload files…'), it('up-dir', 'upload', 'Upload folder…'), div,
+      it('term', 'terminal', 'Open in terminal'), div);
     if (p != null) h.push(it('cut', 'archive', 'Cut', `${MOD}X`), it('copy', 'copy', 'Copy', `${MOD}C`));
     if (dir && st.clip) h.push(it('paste', 'copy', `Paste “${esc(base(st.clip.path))}”`, `${MOD}V`));
     if (p != null) h.push(it('dup', 'copy', 'Duplicate'), it('rename', 'edit', 'Rename…', 'F2'), div,
@@ -944,14 +1889,101 @@ const fx = (() => {
     menu.innerHTML = h.join('').replace(/(<div class="fx-mdiv"><\/div>)+$/, '');
     menu.dataset.p = p ?? '';
     menu.dataset.where = where;
+    menu.__items = null;
+    placeMenu(x, y);
+  }
+  function placeMenu(x, y) {
     menu.classList.add('open');
     // .fx is a containing block (backdrop-filter), so place relative to it.
     const fr = root.getBoundingClientRect();
     const mw = menu.offsetWidth, mh = menu.offsetHeight;
-    menu.style.left = Math.min(x - fr.left, fr.width - mw - 8) + 'px';
+    menu.style.left = Math.max(8, Math.min(x - fr.left, fr.width - mw - 8)) + 'px';
     menu.style.top  = Math.max(8, Math.min(y - fr.top, fr.height - mh - 8)) + 'px';
-    menu.querySelector('.fx-mi')?.focus();
+    (menu.querySelector('.fx-mi.on') || menu.querySelector('.fx-mi'))?.focus();
   }
+  /** A menu of {label, kbd, fn, on, off, cls} items ('-' = divider) at x, y. */
+  function popMenu(x, y, items) {
+    menu.innerHTML = items.map((m, i) => m === '-' ? '<div class="fx-mdiv"></div>'
+      : `<button class="fx-mi ${m.cls || ''} ${m.on ? 'on' : ''}" data-m="${i}" ${m.off ? 'disabled' : ''}>${esc(m.label)}${m.kbd ? `<span class="fx-mi-k">${esc(m.kbd)}</span>` : ''}</button>`).join('');
+    menu.__items = items;
+    placeMenu(x, y);
+  }
+
+  // Status bar pickers
+  function indentMenu(x, y) {
+    const tab = st.active, cm = tab?.ed?.cm;
+    if (!cm) return;
+    if (x == null) { const r = $('#fx-status').getBoundingClientRect(); x = r.left + 200; y = r.top; }
+    const set = (tabs, size) => {
+      tab.indent = { tabs, size };
+      cm.setOption('indentWithTabs', tabs);
+      cm.setOption('indentUnit', size);
+      cm.setOption('tabSize', tabs ? 4 : size);
+      renderStatus();
+      cm.focus();
+    };
+    const cur = tab.indent || {};
+    popMenu(x, y, [
+      { label: 'Indent with spaces: 2', on: !cur.tabs && cur.size === 2, fn: () => set(false, 2) },
+      { label: 'Indent with spaces: 4', on: !cur.tabs && cur.size === 4, fn: () => set(false, 4) },
+      { label: 'Indent with tabs', on: !!cur.tabs, fn: () => set(true, 4) },
+      '-',
+      { label: 'Re-indent selection (or file)', fn: () => {
+        cm.operation(() => {
+          if (!cm.somethingSelected()) cm.execCommand('selectAll');
+          cm.execCommand('indentAuto');
+        });
+        cm.focus();
+      } },
+    ]);
+  }
+  function langMenu(x, y) {
+    const tab = st.active, cm = tab?.ed?.cm;
+    if (!cm) return;
+    if (x == null) { const r = $('#fx-status').getBoundingClientRect(); x = r.left + 20; y = r.top; }
+    const cur = (tab.lang || langOf(tab.path))[1];
+    const seen = new Set();
+    const langs = [...Object.values(LANG), [null, 'Plain text']].filter(([, l]) => !seen.has(l) && seen.add(l))
+      .sort((a, b) => a[1].localeCompare(b[1]));
+    popMenu(x, y, langs.map(l => ({ label: l[1], on: l[1] === cur, fn: () => {
+      tab.lang = l;
+      cm.setOption('mode', l[0]);
+      renderStatus();
+      cm.focus();
+    } })));
+  }
+
+  // Tabs: right-click menu
+  async function closeMany(list) { for (const t of list) if (!(await closeTab(t))) break; }
+  async function saveAll() {
+    const dirty = st.tabs.filter(t => t.dirty);
+    if (!dirty.length) { status('Nothing to save', 'ok'); return; }
+    let n = 0;
+    for (const t of dirty) if (await save(t)) n++;
+    if (n === dirty.length) status(`Saved ${n} file${n === 1 ? '' : 's'}`, 'ok');
+  }
+  tabsEl.addEventListener('contextmenu', e => {
+    const el = e.target.closest('.fx-tab');
+    const tab = el && st.tabs.find(t => t.tabEl === el);
+    if (!tab) return;
+    e.preventDefault();
+    const i = st.tabs.indexOf(tab);
+    popMenu(e.clientX, e.clientY, [
+      { label: 'Close', kbd: keyOf('Close tab'), fn: () => closeTab(tab) },
+      { label: 'Close others', off: st.tabs.length < 2, fn: () => closeMany(st.tabs.filter(t => t !== tab)) },
+      { label: 'Close to the right', off: i === st.tabs.length - 1, fn: () => closeMany(st.tabs.slice(i + 1)) },
+      { label: 'Close saved', fn: () => closeMany(st.tabs.filter(t => !t.dirty)) },
+      { label: 'Close all', fn: () => closeMany([...st.tabs]) },
+      '-',
+      { label: 'Save', off: !tab.dirty, kbd: keyOf('Save'), fn: () => save(tab) },
+      { label: 'Save all', off: !st.tabs.some(t => t.dirty), kbd: keyOf('Save all'), fn: saveAll },
+      { label: 'Revert file', off: !tab.dirty, fn: () => reload(tab) },
+      '-',
+      { label: 'Copy path', fn: () => copyText((st.info?.root || '') + '/' + tab.path) },
+      { label: 'Copy relative path', fn: () => copyText(tab.path) },
+      { label: 'Reveal in explorer', fn: () => reveal(tab.path) },
+    ]);
+  });
   const hideMenu = () => menu.classList.remove('open');
   document.addEventListener('mousedown', e => { if (!menu.contains(e.target)) hideMenu(); });
   menu.addEventListener('keydown', e => {
@@ -965,11 +1997,13 @@ const fx = (() => {
   menu.addEventListener('click', e => {
     const k = e.target.closest('.fx-mi')?.dataset.m;
     if (!k) return;
+    if (menu.__items) { const it = menu.__items[+k]; hideMenu(); it?.fn?.(); return; }
     const p = menu.dataset.p, where = menu.dataset.where;
     hideMenu();
     const abs = (st.info?.root || '') + (p ? '/' + p : '');
     ({
       'open':       () => openFile(p),
+      'term':       () => termAt(where),          // a file opens its folder
       'new-file':   () => startCreate(false, where),
       'new-folder': () => startCreate(true, where),
       'up-files':   () => pickUpload(false, where),
@@ -1204,7 +2238,7 @@ const fx = (() => {
   // ═════════════════════════════════════════════════════════════════════
   const findEl = $('#fx-find'), findQ = $('#fx-find-q'), findRes = $('#fx-find-res');
   let findSeq = 0, findItems = [], findOn = 0, findTimer = null;
-  function openFind() { findEl.classList.add('open'); findQ.value = ''; findRes.innerHTML = ''; findQ.focus(); }
+  function openFind() { grepEl.classList.remove('open'); closeCmds(); findEl.classList.add('open'); findQ.value = ''; findRes.innerHTML = ''; findQ.focus(); }
   const closeFind = () => findEl.classList.remove('open');
   $('#fx-find-open').addEventListener('click', openFind);
   findEl.addEventListener('mousedown', e => { if (e.target === findEl) closeFind(); });
@@ -1250,6 +2284,1266 @@ const fx = (() => {
     }
   });
 
+  /** Open a file and select a range in it (search results). */
+  async function openAt(p, line, col = 0, len = 0) {
+    await reveal(p);
+    const tab = await openFile(p);
+    const cm = tab?.ed?.cm;
+    if (!cm) return;
+    const Pos = CodeMirror.Pos;
+    const from = Pos(line - 1, col), to = Pos(line - 1, col + len);
+    cm.setSelection(from, to);
+    cm.scrollIntoView({ from, to }, 140);
+    cm.focus();
+  }
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  CODE NAVIGATION — ⌘-click (Ctrl-click) a name to go to where it is
+  //  defined, hover a name for its docs, Go to symbol (⌥⌘O), back / forward.
+  //  The server keeps an index of every class, function, method, constant,
+  //  WordPress hook, CSS variable and class selector … (api.php fm_index /
+  //  fm_sym / fm_sym_search → SymbolIndex), built in the background.
+  // ═════════════════════════════════════════════════════════════════════
+  const idx = { site: '', done: false, pending: 0, files: 0, running: '', at: 0, error: '' };
+  async function indexSite(force = false) {
+    const site = st.site;
+    if (!site || idx.running === site) return;
+    if (idx.site !== site) Object.assign(idx, { site, done: false, pending: 0, files: 0, error: '' });
+    idx.running = site;
+    idx.at = Date.now();
+    try {
+      for (let i = 0; i < 240 && st.site === site; i++) {
+        const r = await get('fm_index', force && i === 0 ? { force: 1 } : {});
+        if (st.site !== site) return;
+        if (!r.ok) { idx.error = r.error || 'Indexing failed'; break; }
+        Object.assign(idx, { done: r.done, pending: r.pending, files: r.files, error: '' });
+        renderStatus();
+        if (r.done) break;
+        await new Promise(res => setTimeout(res, 400));
+      }
+    } finally {
+      if (idx.running === site) idx.running = '';
+      symCache.clear();
+      renderStatus();
+    }
+  }
+  window.addEventListener('focus', () => {
+    if (root.classList.contains('open') && st.site && Date.now() - idx.at > 30000) indexSite();
+  });
+
+  const symCache = new Map();
+  async function findDefs(s, tab) {
+    const key = [st.site, s.kind, s.pref || '', s.name, tab.path].join('\u0001');
+    const hit = symCache.get(key);
+    if (hit) return hit;
+    if (st.site && Date.now() - idx.at > 30000) indexSite();   // pick up files changed elsewhere
+    const r = await get('fm_sym', { name: s.name, kind: s.kind, pref: s.pref || '', from: tab.path });
+    if (!r.ok) return { error: r.error };
+    symCache.set(key, r.items);
+    if (symCache.size > 400) symCache.delete(symCache.keys().next().value);
+    return r.items;
+  }
+
+  // ── What name is at a position ───────────────────────────────────────
+  const HOOK_RE = /\b(add_action|add_filter|remove_action|remove_filter|remove_all_actions|remove_all_filters|has_action|has_filter|do_action|do_action_ref_array|do_action_deprecated|apply_filters|apply_filters_ref_array|apply_filters_deprecated|did_action|did_filter|doing_action|doing_filter|addAction|addFilter|removeAction|removeFilter|hasAction|hasFilter|doAction|applyFilters|didAction)\s*\(\s*(['"`])([^'"`]+)\2/g;
+  const CLASS_ATTR_RE = /\b(?:class|className|:class)\s*=\s*\{?\s*(["'`])([^"'`]*)\1/g;
+  const CLASS_FN_RE = /\b(classList\.(?:add|remove|toggle|contains|replace)|addClass|removeClass|toggleClass|hasClass|querySelector|querySelectorAll|closest|matches|\$|jQuery|\$\$)\s*\(\s*(['"`])([^'"`]+)\2/g;
+  const NOT_NAMES = new Set(('if else elseif endif for foreach endforeach while endwhile do switch case default break continue return function fn class '
+    + 'interface trait enum extends implements new use namespace public private protected static abstract final const var let await async yield '
+    + 'try catch finally throw echo print isset unset empty array list include include_once require require_once true false null self parent '
+    + 'this typeof instanceof in of import export from as def lambda pass None True False and or not is elif with global nonlocal struct impl '
+    + 'pub mod match loop func package type go defer chan range select void int string bool float mixed object iterable callable never').split(' '));
+  const CSS_EXT = /^(css|scss|sass|less|pcss)$/;
+
+  function wordAround(line, ch, re) {
+    let a = ch, b = ch;
+    while (a > 0 && re.test(line[a - 1])) a--;
+    while (b < line.length && re.test(line[b])) b++;
+    return a < b ? { w: line.slice(a, b), a, b } : null;
+  }
+  /** The match of a global regex on the line that contains ch. */
+  function matchAt(re, line, ch, group, quoteEnd = true) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(line))) {
+      const v = m[group];
+      const s = m.index + m[0].length - v.length - (quoteEnd ? 1 : 0);
+      if (ch >= s && ch <= s + v.length) return { m, v, s };
+    }
+    return null;
+  }
+
+  function symAt(cm, pos, tab) {
+    const line = cm.getLine(pos.line);
+    if (line == null) return null;
+    const ch = pos.ch;
+    const e = ext(tab.path);
+    // 1. hook names: add_action( 'init' …), do_action( '…' ), wp.hooks.addFilter( '…' )
+    let x = matchAt(HOOK_RE, line, ch, 3);
+    if (x) return { name: x.v, kind: 'hook', from: x.s, to: x.s + x.v.length };
+    // 2. CSS custom properties: --name (in stylesheets, var(--x) in markup and scripts)
+    HOOK_RE.lastIndex = 0;
+    const cv = wordAround(line, ch, /[\w-]/);
+    if (cv && /^--[A-Za-z_]/.test(cv.w)) return { name: cv.w, kind: 'cssvar', from: cv.a, to: cv.b };
+    // 3. class names: class="a b", classList.add('a'), querySelector('.a .b'), $('.a')
+    x = matchAt(CLASS_ATTR_RE, line, ch, 2);
+    if (x) {
+      const w = wordAround(x.v, ch - x.s, /[\w-]/);
+      if (w && !/[{}$<>]/.test(x.v.slice(Math.max(0, w.a - 2), w.b + 2))) return { name: w.w, kind: 'selector', from: x.s + w.a, to: x.s + w.b };
+    }
+    x = matchAt(CLASS_FN_RE, line, ch, 3);
+    if (x) {
+      const w = wordAround(x.v, ch - x.s, /[\w-]/);
+      const bare = /Class|classList/.test(x.m[1]);            // addClass('a') vs querySelector('.a')
+      if (w && (bare || x.v[w.a - 1] === '.')) return { name: w.w, kind: 'selector', from: x.s + w.a, to: x.s + w.b };
+      if (w) return null;
+    }
+    // 4. stylesheets: .class selectors, $scss / @less variables, mixins, keyframes
+    if (CSS_EXT.test(e)) {
+      const w = wordAround(line, ch, /[\w-]/);
+      if (!w || /^\d/.test(w.w)) return null;
+      const before = line[w.a - 1];
+      const tok = cm.getTokenAt(CodeMirror.Pos(pos.line, w.a + 1));
+      if (before === '.' && /qualifier|tag|builtin/.test(tok.type || '') && !/\(\s*[^)]*$/.test(line.slice(0, w.a))) return { name: w.w, kind: 'selector', from: w.a, to: w.b };
+      if (before === '$') return { name: w.w, kind: 'var', from: w.a - 1, to: w.b };
+      if (before === '@' && e === 'less' && !/^(media|import|include|mixin|extend|keyframes|font-face|supports|plugin|charset)$/.test(w.w)) return { name: w.w, kind: 'var', from: w.a - 1, to: w.b };
+      if (/@include\s+$|@extend\s+%?$/.test(line.slice(0, w.a)) || /\banimation(-name)?\s*:/.test(line)) return { name: w.w, kind: 'code', pref: '', from: w.a, to: w.b };
+      return null;
+    }
+    // 5. code names: functions, classes, methods, constants
+    const w = wordAround(line, ch, /[\w$\\]/);
+    if (!w) return null;
+    let { w: name, a, b } = w;
+    if (name.includes('\\')) {                                // PHP namespaces: Foo\Bar\Baz — only the class part
+      let off = a;
+      const parts = name.split('\\');
+      for (let i = 0; i < parts.length; i++) {
+        const end = off + parts[i].length;
+        if (ch >= off && ch <= end) {
+          if (i < parts.length - 1 || !parts[i]) return null;
+          name = parts[i]; a = off; b = end; break;
+        }
+        off = end + 1;
+      }
+    }
+    if (!/^[A-Za-z_$\u0080-￿][\w$\u0080-￿]*$/.test(name) || name === '$') return null;
+    const php = /^(php|phtml|inc|module)$/.test(e) || (tab.lang || langOf(tab.path))[1] === 'PHP';
+    if (php && name.startsWith('$')) return null;             // PHP variables aren't indexed
+    if (NOT_NAMES.has(name.toLowerCase())) return null;
+    const tok = cm.getTokenAt(CodeMirror.Pos(pos.line, a + 1));
+    const type = tok.type || '';
+    if (/number|atom|meta|tag|attribute|keyword/.test(type) && !/variable|def|property/.test(type)) return null;
+    if (/string/.test(type)) {
+      // PHP callbacks: add_action( 'init', 'my_function' ), [ 'My_Class', 'method' ], 'Class::method'
+      const inner = tok.string.replace(/^['"`]|['"`]$/g, '');
+      if (!php || !/^[\w\\]+(::\w+)?$/.test(inner)) return null;
+    }
+    const before = line.slice(0, a), after = line.slice(b);
+    let pref = '';
+    if (/::\s*$/.test(before)) pref = /^\s*\(/.test(after) ? 'method' : 'const';
+    else if (/(->|\?->|\.)\s*$/.test(before)) pref = 'method';
+    else if (/\bnew\s+\\?$/.test(before) || /^\s*::/.test(after) || /\b(extends|implements|instanceof|use|catch\s*\()\s*\\?([\w\\]+\s*,\s*)*$/.test(before)) pref = 'class';
+    else if (/^\s*\(/.test(after)) pref = 'function';
+    else if (/^[A-Z]/.test(name) && !/^[A-Z0-9_]+$/.test(name)) pref = 'class';
+    return { name, kind: 'code', pref, from: a, to: b };
+  }
+
+  // ── Go to definition ─────────────────────────────────────────────────
+  const KIND_LABEL = { class: 'class', interface: 'interface', trait: 'trait', enum: 'enum', function: 'function', method: 'method',
+    const: 'const', type: 'type', mixin: 'mixin', module: 'module', struct: 'struct', hook: 'hook', cssvar: 'css var',
+    selector: 'selector', var: 'variable', keyframes: 'keyframes' };
+  const symLabel = s => s.kind === 'selector' ? '.' + s.name : s.kind === 'var' ? '$' + s.name : s.kind === 'hook' ? `‘${s.name}’` : s.name;
+
+  async function goToDef(cm, tab, s, line) {
+    hideHover();
+    status(`Finding ${symLabel(s)}…`);
+    const defs = await findDefs(s, tab);
+    if (!Array.isArray(defs)) { status(defs.error || 'Could not look that up', 'err'); return; }
+    // not the definition we're standing on
+    const list = defs.filter(d => !(d.path === tab.path && d.line === line + 1));
+    if (!list.length) {
+      if (defs.length) status(`You are on the definition of ${symLabel(s)}`, 'ok');
+      else if (!idx.done && idx.site === st.site) status(`${symLabel(s)} not found yet — still indexing the site (${idx.pending} files left)`, 'warn');
+      else status(`No definition found for ${symLabel(s)}`, 'warn');
+      return;
+    }
+    status('', '');
+    if (list.length === 1) { jumpTo(list[0]); return; }
+    openDefs(s, list);
+  }
+  function jumpTo(d) {
+    if (d.builtin) { if (d.url) window.open(d.url, '_blank', 'noopener'); return; }
+    pushNav();
+    openAt(d.path, d.line, d.col, d.kind === 'hook' || d.kind === 'cssvar' ? d.name.length : d.name.length);
+  }
+  function symAtCursor() {
+    const tab = st.active, cm = tab?.ed?.cm;
+    if (!cm) return null;
+    const pos = cm.getCursor();
+    let s = symAt(cm, pos, tab);
+    if (!s && pos.ch > 0) s = symAt(cm, CodeMirror.Pos(pos.line, pos.ch - 1), tab);
+    return s ? { s, cm, tab, pos } : null;
+  }
+  function goToDefAtCursor() {
+    const h = symAtCursor();
+    if (!h) { status('Put the cursor on a name first', 'warn'); return; }
+    goToDef(h.cm, h.tab, h.s, h.pos.line);
+  }
+  async function docAtCursor() {
+    const h = symAtCursor();
+    if (!h) { status('Put the cursor on a name first', 'warn'); return; }
+    const defs = await findDefs(h.s, h.tab);
+    if (Array.isArray(defs) && defs.length) showHover(h.cm, h.s, h.pos.line, defs, true);
+    else status(`No documentation found for ${symLabel(h.s)}`, 'warn');
+  }
+
+  // Back / forward through jumps (like an IDE's ⌃- / ⌃⇧-)
+  const nav = { back: [], fwd: [] };
+  const here = () => { const t = st.active, cm = t?.ed?.cm; if (!cm) return null; const c = cm.getCursor(); return { path: t.path, line: c.line + 1, ch: c.ch }; };
+  function pushNav() { const h = here(); if (h) { nav.back.push(h); if (nav.back.length > 50) nav.back.shift(); nav.fwd = []; } }
+  function navGo(dir) {
+    const from = dir < 0 ? nav.back : nav.fwd, to = dir < 0 ? nav.fwd : nav.back;
+    const p = from.pop();
+    if (!p) { status(dir < 0 ? 'Nothing to go back to' : 'Nothing to go forward to', 'warn'); return; }
+    const h = here();
+    if (h) to.push(h);
+    openAt(p.path, p.line, p.ch, 0);
+  }
+
+  // ── Hover docs ───────────────────────────────────────────────────────
+  const hoverEl = document.createElement('div');
+  hoverEl.className = 'fx-hover';
+  hoverEl.hidden = true;
+  root.appendChild(hoverEl);
+  const hov = { timer: null, key: '', seq: 0, list: [] };
+  function hideHover() { clearTimeout(hov.timer); hov.key = ''; hov.seq++; hoverEl.hidden = true; }
+
+  /** Docblock / docstring → HTML: description, then Parameters / Returns / … */
+  function fmtDoc(doc) {
+    const lines = String(doc).replace(/\r/g, '').split('\n');
+    const desc = [], tags = [];
+    for (const l of lines) {
+      const m = l.match(/^\s*@(\w+)\s*(.*)$/);
+      if (m) tags.push({ tag: m[1].toLowerCase(), text: m[2] });
+      else if (tags.length && l.trim()) tags[tags.length - 1].text += ' ' + l.trim();
+      else desc.push(l);
+    }
+    const inline = s => esc(s)
+      .replace(/\{@(?:see|link)\s+([^}\s]+)[^}]*\}/g, '<code>$1</code>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/(https?:\/\/[^\s<]+[^\s<.,)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>');
+    const paras = desc.join('\n').trim().split(/\n\s*\n/).filter(Boolean);
+    let html = paras.slice(0, 6).map(p => `<p>${inline(p.replace(/\n\s*/g, ' '))}</p>`).join('');
+    const group = (names, title, fn) => {
+      const list = tags.filter(t => names.includes(t.tag));
+      if (list.length) html += `<div class="fx-hv-sec"><div class="fx-hv-st">${title}</div>${list.map(fn).join('')}</div>`;
+    };
+    const param = t => {
+      // "type $name desc" (PHP) · "{type} name desc" (JS)
+      let m = t.text.match(/^\{([^}]*)\}\s*(\[?[\w$.]+\]?)?\s*(?:-\s*)?(.*)$/) || t.text.match(/^([^\s$]*)\s*(\.\.\.)?(&?\$[\w]+)?\s*(.*)$/);
+      let type = '', name = '', d = '';
+      if (m && t.text.startsWith('{')) [, type, name = '', d = ''] = m;
+      else if (m) { type = m[1] || ''; name = (m[2] || '') + (m[3] || ''); d = m[4] || ''; }
+      if (!name && /^\$/.test(type)) { name = type; type = ''; }
+      return `<div class="fx-hv-p">${name ? `<code>${esc(name)}</code> ` : ''}${type ? `<span class="fx-hv-t">${esc(type)}</span>` : ''}${d ? ` — ${inline(d)}` : ''}</div>`;
+    };
+    group(['param', 'arg', 'argument', 'prop', 'property'], 'Parameters', param);
+    group(['return', 'returns'], 'Returns', t => {
+      const m = t.text.match(/^\{([^}]*)\}\s*(.*)$/) || t.text.match(/^(\S+)\s*(.*)$/);
+      return `<div class="fx-hv-p">${m ? `<span class="fx-hv-t">${esc(m[1])}</span>${m[2] ? ` — ${inline(m[2])}` : ''}` : inline(t.text)}</div>`;
+    });
+    group(['throws', 'throw', 'exception'], 'Throws', t => `<div class="fx-hv-p">${inline(t.text)}</div>`);
+    group(['deprecated'], 'Deprecated', t => `<div class="fx-hv-p fx-hv-dep">${inline(t.text) || 'Yes'}</div>`);
+    group(['since', 'version'], 'Since', t => `<span class="fx-hv-chip">${inline(t.text)}</span>`);
+    group(['see', 'link', 'uses', 'example'], 'See also', t => `<div class="fx-hv-p">${inline(t.text)}</div>`);
+    return html;
+  }
+
+  function showHover(cm, s, line, defs, sticky = false) {
+    const d = defs[0];
+    const more = defs.length - 1;
+    const where = d.builtin
+      ? `<a class="fx-hv-go" href="${esc(d.url)}" target="_blank" rel="noopener">php.net manual ↗</a>`
+      : `<button class="fx-hv-go" data-go="0" title="Open ${esc(d.path)}">${fileIcon(base(d.path), false)}<span>${esc(base(d.path))}</span><b>:${d.line}</b><small>${esc(parent(d.path) || '')}</small></button>`;
+    hov.list = defs;
+    hoverEl.innerHTML = `<div class="fx-hv-hd"><span class="fx-kind k-${esc(d.kind)}">${esc(KIND_LABEL[d.kind] || d.kind)}</span>`
+      + (d.scope && d.kind !== 'hook' ? `<span class="fx-hv-scope">${esc(d.scope)}</span>` : '')
+      + `</div><pre class="fx-hv-sig">${esc(d.sig || d.name)}</pre>`
+      + (d.doc ? `<div class="fx-hv-doc">${fmtDoc(d.doc)}</div>` : '')
+      + `<div class="fx-hv-ft">${where}${more ? `<button class="fx-hv-more" data-all>+${more} more</button>` : ''}`
+      + `<span class="fx-hv-k">${IS_MAC ? '⌘' : 'Ctrl'}-click to go</span></div>`;
+    hoverEl.hidden = false;
+    hoverEl.classList.toggle('sticky', sticky);
+    // below the name; above it when there's no room
+    const fr = root.getBoundingClientRect();
+    const c = cm.charCoords(CodeMirror.Pos(line, s.from), 'window');
+    const w = hoverEl.offsetWidth, h = hoverEl.offsetHeight;
+    let top = c.bottom - fr.top + 4;
+    if (top + h > fr.height - 8 && c.top - fr.top - h - 4 > 8) top = c.top - fr.top - h - 4;
+    hoverEl.style.left = Math.max(8, Math.min(c.left - fr.left - 8, fr.width - w - 8)) + 'px';
+    hoverEl.style.top = Math.max(8, top) + 'px';
+    hov.at = { s, tabPath: st.active?.path };
+  }
+  hoverEl.addEventListener('click', e => {
+    const go = e.target.closest('[data-go]');
+    if (go) { const d = hov.list[+go.dataset.go]; hideHover(); if (d) jumpTo(d); return; }
+    if (e.target.closest('[data-all]')) { const list = hov.list, s = hov.at?.s; hideHover(); if (s) openDefs(s, list); }
+  });
+  hoverEl.addEventListener('mouseleave', e => { if (!hoverEl.classList.contains('sticky') && !e.relatedTarget?.closest?.('.CodeMirror')) hideHover(); });
+  document.addEventListener('mousedown', e => { if (!hoverEl.hidden && !hoverEl.contains(e.target)) hideHover(); }, true);
+
+  // ⌘ held over a name: underline it like a link
+  let linkMark = null;
+  const clearLink = () => { if (linkMark) { linkMark.cm.getWrapperElement().classList.remove('fx-linking'); linkMark.clear(); linkMark = null; } };
+  window.addEventListener('keyup', e => { if (e.key === 'Meta' || e.key === 'Control') clearLink(); });
+  window.addEventListener('blur', clearLink);
+
+  /** Hover docs, ⌘-click and the link underline for one editor. */
+  function attachNav(cm, tab) {
+    const wrap = cm.getWrapperElement();
+    const posAt = e => {
+      if (e.target.closest?.('.CodeMirror-gutters, .CodeMirror-gutter-wrapper, .CodeMirror-vscrollbar, .CodeMirror-hscrollbar, .fx-sticky')) return null;
+      const pos = cm.coordsChar({ left: e.clientX, top: e.clientY }, 'window');
+      const c = cm.charCoords(pos, 'window');
+      if (e.clientY < c.top - 1 || e.clientY > c.bottom + 1) return null;
+      if (pos.ch >= (cm.getLine(pos.line) || '').length && e.clientX > c.right + 2) return null;   // past the end of the line
+      return pos;
+    };
+    const isMod = e => (IS_MAC ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey;
+    wrap.addEventListener('mousemove', e => {
+      const pos = posAt(e);
+      const s = pos && symAt(cm, pos, tab);
+      if (isMod(e) && s) {
+        const k = `${pos.line}:${s.from}`;
+        if (!linkMark || linkMark.k !== k || linkMark.cm !== cm) {
+          clearLink();
+          linkMark = cm.markText(CodeMirror.Pos(pos.line, s.from), CodeMirror.Pos(pos.line, s.to), { className: 'fx-sym-link' });
+          Object.assign(linkMark, { k, cm });
+          wrap.classList.add('fx-linking');
+        }
+      } else clearLink();
+      if (!set.hoverDocs || e.buttons) return;
+      const key = s ? `${pos.line}:${s.from}:${s.name}` : '';
+      if (key === hov.key) return;
+      if (!hoverEl.hidden && hoverEl.classList.contains('sticky')) return;
+      hideHover();
+      hov.key = key;
+      if (!s) return;
+      const seq = hov.seq;
+      hov.timer = setTimeout(async () => {
+        const defs = await findDefs(s, tab);
+        if (seq !== hov.seq || !Array.isArray(defs) || !defs.length || st.active !== tab) return;
+        showHover(cm, s, pos.line, defs);
+      }, 500);
+    });
+    wrap.addEventListener('mouseleave', e => {
+      clearLink();
+      if (hoverEl.contains(e.relatedTarget)) return;
+      clearTimeout(hov.timer);
+      hov.key = '';
+      setTimeout(() => { if (!hoverEl.matches(':hover') && !hoverEl.classList.contains('sticky')) hideHover(); }, 200);
+    });
+    // ⌘-click / Ctrl-click: go to definition (⌥-click still adds a cursor)
+    cm.on('mousedown', (c, e) => {
+      if (!isMod(e) || e.button !== 0) return;
+      const pos = posAt(e);
+      const s = pos && symAt(cm, pos, tab);
+      if (!s) return;
+      e.preventDefault();
+      clearLink();
+      goToDef(cm, tab, s, pos.line);
+    });
+    cm.on('scroll', hideHover);
+    cm.on('keydown', (c, e) => { if (!['Meta', 'Control', 'Shift', 'Alt'].includes(e.key)) hideHover(); });
+  }
+
+  // ── Picker: several definitions / Go to symbol ───────────────────────
+  const defsEl = $('#fx-defs'), defsQ = $('#fx-defs-q'), defsRes = $('#fx-defs-res'), defsHd = $('#fx-defs-h');
+  const dp = { mode: 'defs', all: [], items: [], on: 0, seq: 0, timer: null };
+  function openDefs(s, list) {
+    closeFind(); closeCmds(); grepEl.classList.remove('open'); hideHover();
+    Object.assign(dp, { mode: 'defs', all: list, items: list, on: 0 });
+    defsHd.innerHTML = `<b>${list.length}</b> definitions of <code>${esc(symLabel(s))}</code> — pick one`;
+    defsQ.value = '';
+    defsQ.placeholder = 'Filter by file, folder or text…';
+    defsEl.classList.add('open');
+    renderDefs();
+    defsQ.focus();
+  }
+  function openSymbols() {
+    closeFind(); closeCmds(); grepEl.classList.remove('open'); hideHover();
+    Object.assign(dp, { mode: 'sym', all: [], items: [], on: 0 });
+    defsHd.innerHTML = `Classes, functions, methods, hooks, CSS variables … in <b>${esc(st.site)}</b>`
+      + (idx.site === st.site && !idx.done ? ` <span class="fx-defs-busy">indexing — ${idx.pending} files left</span>` : '');
+    const sel = st.active?.ed?.cm?.getSelection() || '';
+    defsQ.value = /^[\w$-]{2,80}$/.test(sel) ? sel : '';
+    defsQ.placeholder = 'Type a name — e.g. add_action, WP_Query, --fx-ed, init';
+    defsEl.classList.add('open');
+    defsRes.innerHTML = '';
+    if (st.site && Date.now() - idx.at > 30000) indexSite();
+    if (defsQ.value) searchSymbols();
+    defsQ.focus();
+    defsQ.select();
+  }
+  const closeDefs = (focus = true) => { defsEl.classList.remove('open'); if (focus) st.active?.ed?.focus(); };
+  function renderDefs() {
+    if (!dp.items.length) {
+      defsRes.innerHTML = `<div class="fx-fr-none">${dp.mode === 'sym' && !defsQ.value.trim() ? 'Start typing a name' : 'No matches'}</div>`;
+      return;
+    }
+    defsRes.innerHTML = dp.items.map((d, i) => `<div class="fx-fr fx-df ${i === dp.on ? 'on' : ''}" data-i="${i}">
+      <span class="fx-kind k-${esc(d.kind)}">${esc(KIND_LABEL[d.kind] || d.kind)}</span>
+      <span class="fx-df-m"><span class="fx-df-n">${esc(d.kind === 'selector' ? '.' + d.name : d.name)}${d.scope && d.kind !== 'hook' ? `<i>${esc(d.scope)}</i>` : ''}</span>
+        <code class="fx-df-s">${esc(d.sig || '')}</code></span>
+      <span class="fx-df-loc">${d.builtin ? '<span>php.net ↗</span>' : `${fileIcon(base(d.path), false)}<span>${esc(base(d.path))}<b>:${d.line}</b></span><small>${esc(parent(d.path) || '/')}</small>`}</span>
+    </div>`).join('');
+  }
+  async function searchSymbols() {
+    const q = defsQ.value.trim();
+    const seq = ++dp.seq;
+    if (!q) { dp.items = []; renderDefs(); return; }
+    const r = await get('fm_sym_search', { q });
+    if (seq !== dp.seq) return;
+    dp.items = r.ok ? r.items : [];
+    dp.on = 0;
+    if (!r.ok) { defsRes.innerHTML = `<div class="fx-fr-none">${esc(r.error)}</div>`; return; }
+    renderDefs();
+  }
+  defsQ.addEventListener('input', () => {
+    if (dp.mode === 'sym') { clearTimeout(dp.timer); dp.timer = setTimeout(searchSymbols, 140); return; }
+    const q = defsQ.value.trim().toLowerCase();
+    dp.items = q ? dp.all.filter(d => `${d.path} ${d.sig} ${d.scope}`.toLowerCase().includes(q)) : dp.all;
+    dp.on = 0;
+    renderDefs();
+  });
+  const pickDef = i => { const d = dp.items[i]; if (!d) return; closeDefs(false); jumpTo(d); };
+  defsRes.addEventListener('click', e => { const r = e.target.closest('[data-i]'); if (r) pickDef(+r.dataset.i); });
+  defsEl.addEventListener('mousedown', e => { if (e.target === defsEl) closeDefs(); });
+  defsQ.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); closeDefs(); }
+    if (e.key === 'Enter') { e.preventDefault(); pickDef(dp.on); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      dp.on = Math.max(0, Math.min(dp.items.length - 1, dp.on + (e.key === 'ArrowDown' ? 1 : -1)));
+      $$('.fx-df', defsRes).forEach(r => r.classList.toggle('on', +r.dataset.i === dp.on));
+      $('.fx-df.on', defsRes)?.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  SEARCH IN FILES (⇧⌘F)
+  // ═════════════════════════════════════════════════════════════════════
+  const grepEl = $('#fx-grep'), grepQ = $('#fx-grep-q'), grepInc = $('#fx-grep-inc'), grepRes = $('#fx-grep-res'), grepSum = $('#fx-grep-sum');
+  const grepOpt = (() => { try { return JSON.parse(localStorage.getItem('fx-grep-opts')) || {}; } catch { return {}; } })();
+  let grepSeq = 0, grepHits = [], grepOn = 0, grepTimer = null, grepDone = '';
+  const grepKey = () => [st.site, grepQ.value, grepInc.value, grepOpt.case, grepOpt.word, grepOpt.regex].join('\u0001');
+  const paintOpts = () => $$('.fx-gt', grepEl).forEach(b => b.classList.toggle('on', !!grepOpt[b.dataset.o]));
+  paintOpts();
+
+  function openGrep(seed) {
+    closeFind(); closeCmds();
+    grepEl.classList.add('open');
+    if (!grepDone.startsWith(st.site + '\u0001')) { grepRes.innerHTML = ''; grepSum.textContent = ''; grepHits = []; grepDone = ''; }
+    if (seed && !seed.includes('\n')) { grepQ.value = seed; runGrep(); }
+    grepQ.focus();
+    grepQ.select();
+  }
+  const closeGrep = () => { grepEl.classList.remove('open'); st.active?.ed?.focus(); };
+  $('#fx-grep-open').addEventListener('click', () => openGrep(st.active?.ed?.cm?.getSelection()));
+  grepEl.addEventListener('mousedown', e => { if (e.target === grepEl) closeGrep(); });
+  $$('.fx-gt', grepEl).forEach(b => b.addEventListener('click', () => {
+    grepOpt[b.dataset.o] = !grepOpt[b.dataset.o];
+    try { localStorage.setItem('fx-grep-opts', JSON.stringify(grepOpt)); } catch {}
+    paintOpts();
+    runGrep();
+    grepQ.focus();
+  }));
+  const queueGrep = () => { clearTimeout(grepTimer); grepTimer = setTimeout(runGrep, 350); };
+  grepQ.addEventListener('input', queueGrep);
+  grepInc.addEventListener('input', queueGrep);
+
+  async function runGrep() {
+    clearTimeout(grepTimer);
+    const q = grepQ.value;
+    const seq = ++grepSeq;
+    const key = grepKey();
+    grepDone = '';
+    if (q.trim().length < 2) { grepRes.innerHTML = ''; grepSum.textContent = q ? 'Type at least 2 characters' : ''; grepHits = []; return; }
+    grepSum.textContent = 'Searching…';
+    grepRes.innerHTML = skelResults();
+    const r = await get('fm_grep', { q, include: grepInc.value.trim(), case: grepOpt.case ? 1 : '', word: grepOpt.word ? 1 : '', regex: grepOpt.regex ? 1 : '' });
+    if (seq !== grepSeq) return;
+    if (!r.ok) { grepHits = []; grepRes.innerHTML = ''; grepSum.innerHTML = `<span class="err">${esc(r.error)}</span>`; return; }
+    grepHits = r.matches;
+    grepOn = 0;
+    grepDone = key;
+    const n = grepHits.length;
+    grepSum.textContent = n
+      ? `${n}${r.truncated ? '+' : ''} result${n === 1 ? '' : 's'} in ${r.files} file${r.files === 1 ? '' : 's'}${r.truncated ? ' — stopped early; narrow the search or set “Only in”' : ''}`
+      : `No results${r.truncated ? ' (search stopped early — set “Only in” to narrow it)' : ''}`;
+    let html = '', lastPath = null;
+    grepHits.forEach((m, i) => {
+      if (m.path !== lastPath) {
+        const count = grepHits.filter(x => x.path === m.path).length;
+        html += `<div class="fx-gf" data-i="${i}">${fileIcon(base(m.path), false)}<span class="fx-fr-n">${esc(base(m.path))}</span><span class="fx-fr-p">‎${esc(parent(m.path) || '/')}</span><span class="fx-gc">${count}</span></div>`;
+        lastPath = m.path;
+      }
+      html += `<div class="fx-fr fx-gl ${i === grepOn ? 'on' : ''}" data-i="${i}"><span class="fx-gn">${m.line}</span><span class="fx-gx">${esc(m.pre)}<mark>${esc(m.hit)}</mark>${esc(m.post)}</span></div>`;
+    });
+    grepRes.innerHTML = html;
+  }
+  const pickGrep = i => { const m = grepHits[i]; if (!m) return; grepEl.classList.remove('open'); openAt(m.path, m.line, m.col, m.len); };
+  grepRes.addEventListener('click', e => { const r = e.target.closest('[data-i]'); if (r) pickGrep(+r.dataset.i); });
+  [grepQ, grepInc].forEach(inp => inp.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); closeGrep(); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // results already match what's typed → open the highlighted one; else search now
+      if (grepHits.length && grepDone === grepKey()) pickGrep(grepOn); else runGrep();
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      grepOn = Math.max(0, Math.min(grepHits.length - 1, grepOn + (e.key === 'ArrowDown' ? 1 : -1)));
+      $$('.fx-gl', grepRes).forEach(r => r.classList.toggle('on', +r.dataset.i === grepOn));
+      $('.fx-gl.on', grepRes)?.scrollIntoView({ block: 'nearest' });
+    }
+  }));
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  COMMAND PALETTE (F1 / ⇧⌘P) — every editor command with its shortcut
+  // ═════════════════════════════════════════════════════════════════════
+  const cmdEl = $('#fx-cmd'), cmdQ = $('#fx-cmd-q'), cmdRes = $('#fx-cmd-res');
+  let cmdItems = [], cmdOn = 0, cmdTab = null;
+  function openCmds() {
+    closeFind(); grepEl.classList.remove('open');
+    cmdTab = st.active;
+    cmdEl.classList.add('open');
+    cmdQ.value = '';
+    renderCmds();
+    cmdQ.focus();
+  }
+  function closeCmds() { cmdEl.classList.remove('open'); }
+  function renderCmds() {
+    const words = cmdQ.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const hasEd = !!cmdTab?.ed?.cm;
+    cmdItems = EDITOR_CMDS.filter(c => (hasEd || c.ed === false) && c.n !== 'Command palette' && words.every(w => c.n.toLowerCase().includes(w)));
+    cmdOn = Math.min(cmdOn, Math.max(0, cmdItems.length - 1));
+    cmdRes.innerHTML = cmdItems.length
+      ? cmdItems.map((c, i) => `<div class="fx-fr ${i === cmdOn ? 'on' : ''}" data-i="${i}"><span class="fx-fr-n fx-cmd-n">${esc(c.n)}</span>${c.keys.length ? `<span class="fx-mi-k">${esc(c.keys.map(fmtKey).join('  ·  '))}</span>` : ''}</div>`).join('')
+      : `<div class="fx-fr-none">${hasEd ? 'No matching command' : 'Open a file to see the editing commands'}</div>`;
+  }
+  function pickCmd(i) {
+    const c = cmdItems[i];
+    if (!c) return;
+    closeCmds();
+    cmdTab?.ed?.focus();
+    runCmd(c, cmdTab);
+  }
+  cmdQ.addEventListener('input', () => { cmdOn = 0; renderCmds(); });
+  cmdRes.addEventListener('click', e => { const r = e.target.closest('.fx-fr[data-i]'); if (r) pickCmd(+r.dataset.i); });
+  cmdEl.addEventListener('mousedown', e => { if (e.target === cmdEl) { closeCmds(); cmdTab?.ed?.focus(); } });
+  cmdQ.addEventListener('keydown', e => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { e.preventDefault(); closeCmds(); cmdTab?.ed?.focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); pickCmd(cmdOn); }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      cmdOn = Math.max(0, Math.min(cmdItems.length - 1, cmdOn + (e.key === 'ArrowDown' ? 1 : -1)));
+      $$('.fx-fr', cmdRes).forEach((r, i) => r.classList.toggle('on', i === cmdOn));
+      $('.fx-fr.on', cmdRes)?.scrollIntoView({ block: 'nearest' });
+    }
+  });
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  TERMINAL PANEL (⌃`) — each command runs as a background job (api
+  //  term_*, includes/TermJob.inc.php): live output, long-running dev
+  //  servers, Stop (⌃C), several terminals, `cd` remembered per terminal.
+  // ═════════════════════════════════════════════════════════════════════
+  const tmEl = $('#fx-tm'), tmOuts = $('#fx-tm-outs'), tmTabs = $('#fx-tm-tabs');
+  const tmCmd = $('#fx-tm-cmd'), tmPs = $('#fx-tm-ps'), tmStop = $('#fx-tm-stop');
+  const tmIn = $('#fx-tm-in'), tmCurEl = $('#fx-tm-cur');
+  const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-_]/g;
+  const tm = { list: [], cur: null, seq: 0, num: 0, supported: true, user: '', host: '' };
+  /** zsh-style prompt: "user@host folder %" */
+  const tmPromptText = s => `${tm.user ? `${tm.user}@${tm.host} ` : ''}${s.cwd ? base(s.cwd) : st.site} %`;
+  const tmShown = () => !tmEl.hidden;
+
+  function showTerm(on = true, focus = true) {
+    tmEl.hidden = !on;
+    $('#fx-term').classList.toggle('on', on);
+    $('#fx-term').setAttribute('aria-pressed', on ? 'true' : 'false');
+    if (on && !tm.list.length) newSession('', false);
+    st.tabs.forEach(t => t.ed?.refresh());
+    if (on && focus) tmCmd.focus();
+    else if (!on) st.active?.ed?.focus();
+  }
+  // ⌃`: from the editor, show and focus the terminal; from the terminal, hide it
+  function toggleTerm() {
+    if (tmShown() && tmEl.contains(document.activeElement)) showTerm(false);
+    else showTerm(true);
+  }
+
+  function newSession(cwd = '', focus = true) {
+    // tabs are named like PhpStorm's: "Local", "Local (2)", …
+    if (!tm.list.length) tm.num = 0;
+    const s = { id: ++tm.seq, num: ++tm.num, cwd, hist: [], hIdx: -1, job: null, line: null, cr: false, pane: document.createElement('div'), lines: document.createElement('div') };
+    s.pane.className = 'fx-tm-out';
+    s.lines.className = 'fx-tm-lines';
+    s.pane.appendChild(s.lines);
+    tmOuts.appendChild(s.pane);
+    tm.list.push(s);
+    if (!tm.helped) {
+      tm.helped = true;
+      tmInfo(s, 'Commands keep running in the background (dev servers, watchers) — ⌃C stops one. '
+        + 'Programs can’t read keyboard input here: give answers as flags, e.g. npm init -y.');
+    }
+    pickSession(s, focus);
+    if (!tmShown()) showTerm(true, focus);
+    return s;
+  }
+
+  function pickSession(s, focus = true) {
+    tm.cur = s;
+    tm.list.forEach(x => x.pane.classList.toggle('active', x === s));
+    s.pane.appendChild(tmIn);            // the prompt sits right after this terminal's output
+    renderTmTabs();
+    renderTmInput();
+    s.pane.scrollTop = s.pane.scrollHeight;
+    if (focus) tmCmd.focus();
+  }
+
+  const tmWhere = s => st.site + (s.cwd ? '/' + s.cwd : '');
+  const tmName = s => s.num === 1 ? 'Local' : `Local (${s.num})`;
+  function renderTmTabs() {
+    tmTabs.innerHTML = tm.list.map(s => `<div class="fx-tm-tab ${s === tm.cur ? 'on' : ''} ${s.job ? 'run' : ''}" data-id="${s.id}" `
+      + `title="${esc(tmWhere(s) + (s.job ? '\nRunning: ' + s.job.cmd : ''))}">`
+      + `${s.job ? '<i></i>' : ''}<span>${tmName(s)}</span>`
+      + `<button class="fx-tm-x" title="Close terminal"><svg><use href="#i-x"/></svg></button></div>`).join('');
+  }
+  function renderTmInput() {
+    const s = tm.cur;
+    const busy = !!s?.job;
+    // while a command runs, a real terminal shows no prompt until it ends
+    tmPs.textContent = s && !busy ? tmPromptText(s) : '';
+    tmPs.title = s ? tmWhere(s) : '';
+    tmIn.classList.toggle('busy', busy);
+    tmCmd.readOnly = busy;
+    if (busy) tmCmd.value = '';
+    tmStop.hidden = !busy || s.job.id === 'sync';
+    tmCaret();
+  }
+  /** Block cursor that follows the caret (monospace: 1 character = 1ch). */
+  function tmCaret() {
+    const at = tmCmd.selectionStart ?? tmCmd.value.length;
+    const ch = tmCurEl.getBoundingClientRect().width || 7.5;     // the cursor is 1ch wide
+    tmCurEl.style.left = `${at * ch - tmCmd.scrollLeft}px`;
+    tmCurEl.textContent = tmCmd.value[at] || '';
+    tmIn.classList.toggle('sel', tmCmd.selectionStart !== tmCmd.selectionEnd);
+  }
+  ['input', 'keyup', 'click', 'select', 'focus', 'scroll'].forEach(ev => tmCmd.addEventListener(ev, () => requestAnimationFrame(tmCaret)));
+  tmCmd.addEventListener('keydown', () => requestAnimationFrame(tmCaret));
+
+  tmTabs.addEventListener('click', e => {
+    const el = e.target.closest('.fx-tm-tab');
+    const s = el && tm.list.find(x => x.id === +el.dataset.id);
+    if (!s) return;
+    if (e.target.closest('.fx-tm-x')) closeSession(s); else pickSession(s);
+  });
+  tmTabs.addEventListener('auxclick', e => {
+    if (e.button !== 1) return;
+    const el = e.target.closest('.fx-tm-tab');
+    const s = el && tm.list.find(x => x.id === +el.dataset.id);
+    if (s) closeSession(s);
+  });
+
+  async function closeSession(s) {
+    if (s.job && s.job.id !== 'sync') {
+      const v = await dialog({
+        title: 'Stop the running command?',
+        text: `<b>${esc(s.job.cmd)}</b> is still running in this terminal. Closing the terminal stops it.`,
+        buttons: [{ label: 'Cancel', value: null }, { label: 'Stop and close', value: 'stop', cls: 'red', focus: true }],
+      });
+      if (v == null) return;
+      await call('term_stop', { id: s.job.id });
+    }
+    clearTimeout(s.timer);
+    s.closed = true;
+    if (tmIn.parentNode === s.pane) tmEl.appendChild(tmIn);   // park the prompt
+    s.pane.remove();
+    tm.list.splice(tm.list.indexOf(s), 1);
+    if (tm.cur !== s) { renderTmTabs(); return; }
+    tm.cur = null;
+    if (tm.list.length) pickSession(tm.list[tm.list.length - 1]);
+    else { renderTmTabs(); showTerm(false); }
+  }
+
+  // ── output ──
+  function tmAddLine(s, cls = '') {
+    s.line = document.createElement('div');
+    s.line.className = 'fx-tl' + (cls ? ' ' + cls : '');
+    s.lines.appendChild(s.line);
+    return s.line;
+  }
+  function tmClear(s) { s.lines.innerHTML = ''; s.line = null; }
+  /** Append program output: strips colour codes; "\r" rewrites the line (progress bars). */
+  function tmWrite(s, text) {
+    const stick = s.pane.scrollHeight - s.pane.scrollTop - s.pane.clientHeight < 40;
+    for (const part of text.replace(ANSI, '').split(/(\r\n|\n|\r)/)) {
+      if (part === '\n' || part === '\r\n') { if (!s.line) tmAddLine(s); s.line = null; s.cr = false; continue; }
+      if (part === '\r') { s.cr = true; continue; }
+      if (!part) continue;
+      if (!s.line) tmAddLine(s);
+      if (s.cr) { s.line.textContent = ''; s.cr = false; }
+      s.line.textContent += part;
+    }
+    while (s.lines.childElementCount > 5000) s.lines.firstChild.remove();
+    if (stick) s.pane.scrollTop = s.pane.scrollHeight;
+  }
+  function tmInfo(s, text, cls = 'fx-tl-info') {
+    s.line = null;
+    tmAddLine(s, cls).textContent = text;
+    s.line = null;
+    s.pane.scrollTop = s.pane.scrollHeight;
+  }
+  function tmPrompt(s, cmd) {
+    s.line = null;
+    tmAddLine(s, 'fx-tl-cmd').innerHTML = `<span class="fx-tl-ps">${esc(tmPromptText(s))}</span> ${esc(cmd)}`;
+    s.line = null;
+    s.pane.scrollTop = s.pane.scrollHeight;
+  }
+
+  // ── run ──
+  async function tmRun(s, raw) {
+    const cmd = raw.trim();
+    tmPrompt(s, cmd);
+    if (!cmd) return;
+    if (s.hist[0] !== cmd) s.hist.unshift(cmd);
+    s.hIdx = -1;
+    if (/^(clear|cls)$/.test(cmd)) { tmClear(s); return; }
+    if (cmd === 'exit') { closeSession(s); return; }
+    const cd = cmd.match(/^cd(?:\s+(.+))?$/);
+    if (cd) {
+      const r = await call('term_cd', { cwd: s.cwd, to: cd[1] || '' });
+      if (!r.ok) tmInfo(s, r.error, 'fx-tl-err');
+      else { s.cwd = r.cwd; renderTmTabs(); if (s === tm.cur) renderTmInput(); }
+      return;
+    }
+    if (!tm.supported) { tmRunSync(s, cmd); return; }
+    const r = await call('term_start', { cwd: s.cwd, cmd });
+    if (!r.ok) { tmInfo(s, r.error, 'fx-tl-err'); return; }
+    attachJob(s, r.job, 0);
+  }
+
+  function attachJob(s, job, offset) {
+    s.job = { ...job, offset };
+    renderTmTabs();
+    renderStatus();
+    if (s === tm.cur) renderTmInput();
+    pollJob(s);
+  }
+
+  async function pollJob(s) {
+    if (s.closed || !s.job) return;
+    const r = await get('term_poll', { id: s.job.id, offset: s.job.offset });
+    if (s.closed || !s.job) return;
+    if (!r.ok) { tmInfo(s, r.error, 'fx-tl-err'); endJob(s); return; }
+    if (r.out) tmWrite(s, r.out);
+    s.job.offset = r.offset;
+    if (r.running || r.more) {
+      s.timer = setTimeout(() => pollJob(s), r.more ? 0 : (tmShown() && root.classList.contains('open') ? 300 : 1500));
+      return;
+    }
+    s.line = null;
+    if (r.exit != null && r.exit !== 0) tmInfo(s, r.exit === 130 ? 'Stopped' : `Exited with code ${r.exit}`, 'fx-tl-err');
+    endJob(s);
+  }
+  function endJob(s) {
+    s.job = null;
+    renderTmTabs();
+    renderStatus();
+    if (s === tm.cur) renderTmInput();
+  }
+
+  /** Windows: no background jobs yet — run and wait (run_cmd), in the terminal's folder. */
+  async function tmRunSync(s, cmd) {
+    s.job = { id: 'sync', cmd };
+    renderTmTabs(); renderTmInput();
+    tmAddLine(s, 'fx-tl-info').innerHTML = '<span class="spin"></span>';
+    const spin = s.line; s.line = null;
+    const r = await api('run_cmd', { site: st.site, cmd: s.cwd ? `cd "${s.cwd}" && ${cmd}` : cmd }, 'POST');
+    spin.remove();
+    if (!r.ok) tmInfo(s, r.error, 'fx-tl-err');
+    else { tmWrite(s, (r.output || '') + '\n'); if (r.exit_code) tmInfo(s, `Exited with code ${r.exit_code}`, 'fx-tl-err'); }
+    endJob(s);
+  }
+
+  async function stopCur() {
+    const s = tm.cur;
+    if (!s?.job || s.job.id === 'sync') return;
+    tmStop.disabled = true;
+    await call('term_stop', { id: s.job.id });
+    tmStop.disabled = false;
+  }
+
+  /** Open a terminal in a site folder (right-click → Open in terminal): always a new tab, like PhpStorm. */
+  function termAt(dir) {
+    newSession(dir);
+    showTerm(true);
+  }
+
+  /** New site: drop the old site's terminals (their commands keep running on the server and are picked up again next time) and reattach to this site's running commands. */
+  async function termForSite() {
+    tmEl.appendChild(tmIn);
+    tm.list.forEach(s => { clearTimeout(s.timer); s.closed = true; s.pane.remove(); });
+    tm.list = [];
+    tm.cur = null;
+    renderTmTabs();
+    const r = await get('term_list');
+    if (!r.ok) return;
+    tm.supported = r.supported !== false;
+    tm.user = r.user || '';
+    tm.host = r.host || '';
+    for (const j of r.jobs) {
+      const s = newSession(j.cwd, false);
+      tmPrompt(s, j.cmd);
+      attachJob(s, j, 0);
+    }
+    if (!r.jobs.length && tmShown()) newSession('', false);
+  }
+
+  tmCmd.addEventListener('keydown', e => {
+    const s = tm.cur;
+    if (!s) return;
+    if (e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+      if (s.job) { e.preventDefault(); stopCur(); }
+      else if (!tmCmd.value || tmCmd.selectionStart === tmCmd.selectionEnd) { e.preventDefault(); tmPrompt(s, tmCmd.value + '^C'); tmCmd.value = ''; }
+      return;
+    }
+    if (e.ctrlKey && e.key.toLowerCase() === 'l') { e.preventDefault(); tmClear(s); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (s.job) return;
+      const v = tmCmd.value;
+      tmCmd.value = '';
+      tmRun(s, v);
+      return;
+    }
+    if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (s.job || !s.hist.length) return;
+      e.preventDefault();
+      s.hIdx = e.key === 'ArrowUp' ? Math.min(s.hIdx + 1, s.hist.length - 1) : Math.max(s.hIdx - 1, -1);
+      tmCmd.value = s.hIdx < 0 ? '' : s.hist[s.hIdx];
+      return;
+    }
+    if (e.key === 'Escape') { e.preventDefault(); st.active?.ed?.focus(); }
+  });
+  tmStop.addEventListener('click', stopCur);
+  $('#fx-tm-new').addEventListener('click', () => newSession(tm.cur?.cwd || ''));
+  $('#fx-tm-hide').addEventListener('click', () => showTerm(false));
+  $('#fx-term').addEventListener('click', () => (tmShown() ? showTerm(false) : showTerm(true)));
+  tmOuts.addEventListener('mouseup', () => { if (!window.getSelection()?.toString()) tmCmd.focus(); });
+
+  // ⌄ next to +: switch terminal, or open one in a chosen folder
+  $('#fx-tm-pick').addEventListener('click', e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const fileDir = st.active ? parent(st.active.path) : null;
+    popMenu(r.left, r.bottom + 4, [
+      ...tm.list.map(s => ({ label: `${tmName(s)} — ${tmWhere(s)}${s.job ? '  (running)' : ''}`, on: s === tm.cur, fn: () => pickSession(s) })),
+      '-',
+      { label: 'New terminal', kbd: keyOf('New terminal'), fn: () => newSession(tm.cur?.cwd || '') },
+      { label: `New terminal in the site folder (${st.site})`, fn: () => newSession('') },
+      { label: fileDir != null ? `New terminal in this file’s folder (${fileDir || st.site})` : 'New terminal in this file’s folder', off: fileDir == null, fn: () => newSession(fileDir) },
+      { label: 'New terminal in the selected tree folder', off: !st.sel, fn: () => newSession(targetDir()) },
+    ]);
+  });
+  // ⋮ options
+  $('#fx-tm-more').addEventListener('click', e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const s = tm.cur;
+    const max = $('.fx-main', root).clientHeight - 120;
+    popMenu(r.right - 240, r.bottom + 4, [
+      { label: 'Clear', kbd: '⌃L', off: !s, fn: () => { tmClear(s); tmCmd.focus(); } },
+      { label: 'Stop the running command', kbd: '⌃C', off: !s?.job || s.job.id === 'sync', fn: stopCur },
+      { label: 'Copy all output', off: !s, fn: () => copyText(s.lines.innerText) },
+      '-',
+      { label: tm.h >= max - 10 ? 'Restore panel height' : 'Maximize panel', fn: () => { setTmH(tm.h >= max - 10 ? (tm.prevH || 260) : (tm.prevH = tm.h, max)); st.tabs.forEach(t => t.ed?.refresh()); } },
+      { label: 'Close this terminal', off: !s, fn: () => closeSession(s) },
+      { label: 'Close all terminals', off: !tm.list.length, fn: async () => { for (const x of [...tm.list]) await closeSession(x); } },
+    ]);
+  });
+
+  // Panel height: drag the top edge; the ⤢ button toggles a tall panel.
+  const TM_MIN = 90;
+  const setTmH = h => {
+    const max = $('.fx-main', root).clientHeight - 120;
+    tm.h = Math.round(Math.max(TM_MIN, Math.min(max > TM_MIN ? max : h, h)));
+    tmEl.style.height = tm.h + 'px';
+  };
+  tm.h = +(lsGetFx('fx-tm-h') || 260);
+  tmEl.style.height = tm.h + 'px';
+  $('#fx-tm-grip').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const y0 = e.clientY, h0 = tmEl.offsetHeight;
+    const grip = e.currentTarget;
+    grip.setPointerCapture(e.pointerId);
+    root.classList.add('fx-resizing');
+    const move = ev => setTmH(h0 + (y0 - ev.clientY));
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      root.classList.remove('fx-resizing');
+      try { localStorage.setItem('fx-tm-h', String(tm.h)); } catch {}
+      st.tabs.forEach(t => t.ed?.refresh());
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
+  });
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  FULL SCREEN — only the editor and the terminal fill the screen
+  // ═════════════════════════════════════════════════════════════════════
+  let fullHome = null;           // where #fx lived before (site page Files tab)
+  /**
+   * Two kinds of full screen (the ⛶ button asks which):
+   *  'screen' — the whole screen: the browser's tabs and address bar hide too;
+   *  'window' — fills the browser window: its tabs and address bar stay.
+   */
+  let fullMode = '';
+  function toggleFull(on = !root.classList.contains('fx-max'), mode = lsGetFx('fx-full-mode') || 'screen') {
+    if (on && root.classList.contains('fx-max') && mode !== fullMode) {      // switch kind
+      fullMode = mode;
+      try { localStorage.setItem('fx-full-mode', mode); } catch {}
+      if (mode === 'screen') document.documentElement.requestFullscreen?.().catch(() => {});
+      else if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+      paintFullBtn();
+      return;
+    }
+    if (on === root.classList.contains('fx-max')) return;
+    if (on) {
+      fullMode = mode;
+      try { localStorage.setItem('fx-full-mode', mode); } catch {}
+      // Move to <body> so no ancestor can clip or offset the fixed layer.
+      fullHome = { parent: root.parentNode, next: root.nextSibling };
+      document.body.appendChild(root);
+      root.classList.add('fx-max');
+      if (mode === 'screen') document.documentElement.requestFullscreen?.().catch(() => {});
+      if (!tmShown()) showTerm(true, false);
+    } else {
+      fullMode = '';
+      root.classList.remove('fx-max');
+      if (fullHome?.parent?.isConnected) fullHome.parent.insertBefore(root, fullHome.next?.parentNode === fullHome.parent ? fullHome.next : null);
+      fullHome = null;
+      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
+    }
+    document.body.classList.toggle('fx-max-open', on);
+    paintFullBtn();
+    st.tabs.forEach(t => t.ed?.refresh());
+    (st.active?.ed || null)?.focus();
+  }
+  function paintFullBtn() {
+    const on = root.classList.contains('fx-max');
+    const b = $('#fx-full');
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.dataset.tip = on ? `Exit full screen (${fullMode === 'screen' ? 'whole screen' : 'browser window'})` : 'Full screen…';
+    $('use', b).setAttribute('href', on ? '#i-shrink' : '#i-expand');
+  }
+  // Esc leaves the browser's full screen; leave ours with it (whole-screen kind only).
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement && root.classList.contains('fx-max') && fullMode === 'screen') toggleFull(false);
+  });
+  $('#fx-full').addEventListener('click', e => {
+    if (root.classList.contains('fx-max')) { toggleFull(false); return; }
+    const r = e.currentTarget.getBoundingClientRect();
+    const last = lsGetFx('fx-full-mode') || 'screen';
+    popMenu(r.right + 6, r.top - 40, [
+      { label: 'Whole screen — hide browser tabs and address bar', kbd: keyOf('Full screen: whole screen'), on: last === 'screen', fn: () => toggleFull(true, 'screen') },
+      { label: 'Browser window — keep browser tabs and address bar', kbd: keyOf('Full screen: browser window'), on: last === 'window', fn: () => toggleFull(true, 'window') },
+    ]);
+  });
+
+  // ── File tree: show/hide (⌘B, the Files tool button), drag to resize ──
+  function toggleTree(on = root.classList.contains('fx-notree')) {
+    root.classList.toggle('fx-notree', !on);
+    $('#fx-ab-files').setAttribute('aria-pressed', on ? 'true' : 'false');
+    try { localStorage.setItem('fx-tree', on ? '1' : '0'); } catch {}
+    st.tabs.forEach(t => t.ed?.refresh());
+    if (on) treeEl.focus(); else st.active?.ed?.focus();
+  }
+  if (lsGetFx('fx-tree') === '0') { root.classList.add('fx-notree'); $('#fx-ab-files').setAttribute('aria-pressed', 'false'); }
+  $('#fx-ab-files').addEventListener('click', () => toggleTree());
+  $('#fx-ab-cmds').addEventListener('click', () => openCmds());
+
+  const bodyEl = $('#fx-body');
+  const sideW = +(lsGetFx('fx-side-w') || 0);
+  if (sideW) bodyEl.style.setProperty('--fx-side', sideW + 'px');
+  $('#fx-side-grip').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const grip = e.currentTarget;
+    const x0 = e.clientX, w0 = $('.fx-side', root).offsetWidth;
+    let w = w0;
+    grip.setPointerCapture(e.pointerId);
+    root.classList.add('fx-resizing-x');
+    const move = ev => { w = Math.round(Math.max(170, Math.min(640, w0 + ev.clientX - x0))); bodyEl.style.setProperty('--fx-side', w + 'px'); };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', () => {
+      grip.removeEventListener('pointermove', move);
+      root.classList.remove('fx-resizing-x');
+      try { localStorage.setItem('fx-side-w', String(w)); } catch {}
+      st.tabs.forEach(t => t.ed?.refresh());
+    }, { once: true });
+  });
+  $('#fx-side-grip').addEventListener('dblclick', () => { bodyEl.style.removeProperty('--fx-side'); try { localStorage.removeItem('fx-side-w'); } catch {} });
+
+  // ── ⋮ at the end of the tab bar ──
+  $('#fx-tabs-more').addEventListener('click', e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const tab = st.active, cm = tab?.ed?.cm;
+    popMenu(r.right - 230, r.bottom + 4, [
+      { label: 'Save all', kbd: keyOf('Save all'), off: !st.tabs.some(t => t.dirty), fn: saveAll },
+      { label: 'Close saved tabs', off: !st.tabs.some(t => !t.dirty), fn: () => closeMany(st.tabs.filter(t => !t.dirty)) },
+      { label: 'Close all tabs', off: !st.tabs.length, fn: () => closeMany([...st.tabs]) },
+      { label: 'Reopen closed tab', off: !st.closed.length, fn: reopenClosed },
+      '-',
+      { label: 'Find…', kbd: keyOf('Find'), off: !cm, fn: () => runCmd(EDITOR_CMDS.find(c => c.n === 'Find')) },
+      { label: 'Replace…', kbd: keyOf('Replace'), off: !cm, fn: () => runCmd(EDITOR_CMDS.find(c => c.n === 'Replace')) },
+      { label: 'Collapse all blocks', kbd: keyOf('Fold all'), off: !cm, fn: () => { cm.operation(() => cm.execCommand('foldAll')); cm.focus(); } },
+      { label: 'Expand all blocks', kbd: keyOf('Unfold all'), off: !cm, fn: () => { cm.operation(() => cm.execCommand('unfoldAll')); cm.focus(); } },
+      { label: 'Wrap long lines', kbd: keyOf('Toggle word wrap'), on: st.wrap, fn: toggleWrap },
+      '-',
+      { label: 'Download this file', off: !tab, fn: () => { location.href = dlUrl(tab.path); } },
+      { label: 'Reveal in file tree', off: !tab, fn: () => { toggleTree(true); reveal(tab.path); } },
+      { label: 'Copy path', off: !tab, fn: () => copyText((st.info?.root || '') + '/' + tab.path) },
+      { label: 'Copy reference (path:line)', off: !cm, kbd: keyOf('Copy reference (path:line)'), fn: () => copyText(`${tab.path}:${cm.getCursor().line + 1}`) },
+      '-',
+      { label: 'All commands…', kbd: keyOf('Command palette'), fn: openCmds },
+      { label: 'Editor settings…', kbd: keyOf('Editor settings…'), fn: openSettings },
+    ]);
+  });
+
+  async function reopenClosed() {
+    const p = st.closed.shift();
+    if (!p) { status('No recently closed tabs', 'ok'); return; }
+    await reveal(p);
+    openFile(p);
+  }
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  SETTINGS (⚙ in the tool strip, ⌘,) — saved in this browser, applied live
+  // ═════════════════════════════════════════════════════════════════════
+  const ON_OFF = null;   // marker: a switch
+  const SET_UI = [
+    ['Appearance', 'palette', [
+      { k: 'theme', l: 'Theme', d: 'Colours of the editor, file tree, tabs and terminal', o: [
+        ['auto', 'Follow Site Manager (light / dark)'],
+        ['islands-dark', 'Islands Dark (PhpStorm)'], ['islands-light', 'Islands Light (PhpStorm)'], ['islands-purple', 'Islands Dark Purple (PhpStorm)'],
+        ['darcula', 'Darcula — classic dark (PhpStorm)'], ['classic-light', 'Classic Light (PhpStorm)'],
+        ['dracula', 'Dracula'], ['monokai', 'Monokai'], ['solarized-light', 'Solarized Light'],
+        ['matrix', 'Matrix — soft green terminal'],
+      ] },
+      { k: 'rain', l: 'Digital rain (Matrix theme)', d: 'Faint falling characters behind the code. Off by default — moving backgrounds can tire the eyes.', o: ON_OFF },
+      { k: 'cursorStyle', l: 'Cursor shape', o: [['line', 'Line'], ['block', 'Block']] },
+      { k: 'cursorBlink', l: 'Blinking cursor', o: ON_OFF },
+    ]],
+    ['Editor', 'code', [
+      { k: 'lineNumbers', l: 'Line numbers', o: ON_OFF },
+      { k: 'activeLine', l: 'Highlight the current line', o: ON_OFF },
+      { k: 'guides', l: 'Indent guides', d: 'A faint vertical line at every indent level', o: ON_OFF },
+      { k: 'foldArrows', l: 'Fold arrows in the gutter', o: ON_OFF },
+      { k: 'sticky', l: 'Sticky lines', d: 'Keep the class / function you are in pinned at the top while scrolling', o: ON_OFF },
+      { k: 'stickyMax', l: 'Sticky lines, at most', o: [[1, '1'], [2, '2'], [3, '3'], [5, '5']] },
+      { k: 'matchWords', l: 'Highlight other copies of the word under the cursor', o: ON_OFF },
+      { k: 'hoverDocs', l: 'Show docs when hovering a name', d: `Functions, classes, hooks, CSS variables … ${IS_MAC ? '⌘' : 'Ctrl'}-click a name to go to where it is defined`, o: ON_OFF },
+      { k: 'whitespace', l: 'Show whitespace', o: [['off', 'Off'], ['trailing', 'Trailing only'], ['all', 'All (· for spaces, → for tabs)']] },
+      { k: 'ruler', l: 'Right margin line', o: [[0, 'Off'], [80, '80 columns'], [100, '100 columns'], [120, '120 columns'], [160, '160 columns']] },
+      { k: 'wrap', l: 'Wrap long lines', d: '⌥Z', o: ON_OFF },
+      { k: 'scrollOff', l: 'Keep lines visible around the cursor', d: 'Lines above and below the cursor while moving through the file', r: [0, 10, 1, ' lines'] },
+      { k: 'wheelZoom', l: 'Change font size with ⌘ + scroll wheel', o: ON_OFF },
+    ]],
+    ['Font', 'font', [
+      { k: 'fontFamily', l: 'Font', d: 'Editor and terminal text', o: [
+        ['jetbrains', 'JetBrains Mono'], ['firacode', 'Fira Code'], ['sourcecode', 'Source Code Pro'], ['plexmono', 'IBM Plex Mono'],
+        ['robotomono', 'Roboto Mono'], ['inconsolata', 'Inconsolata'], ['ubuntumono', 'Ubuntu Mono'], ['spacemono', 'Space Mono'],
+        ['sfmono', 'SF Mono (Mac)'], ['menlo', 'Menlo (Mac)'], ['consolas', 'Consolas (Windows)'], ['system', 'System monospace'],
+      ] },
+      { k: 'fontSize', l: 'Size', d: '⌘= / ⌘- / ⌘0, or ⌘ + scroll over the editor', r: [9, 24, 0.5, 'px'] },
+      { k: 'fontWeight', l: 'Weight', d: 'Ubuntu Mono and Space Mono have Regular and Bold only', o: [[300, 'Light (300)'], [400, 'Regular (400)'], [500, 'Medium (500)'], [600, 'Semi-bold (600)'], [700, 'Bold (700)']] },
+      { k: 'lineHeight', l: 'Line height', r: [1.2, 2.2, 0.05, ''] },
+      { k: 'ligatures', l: 'Enable ligatures', d: 'Draw => != === <= as single symbols (JetBrains Mono, Fira Code)', o: ON_OFF },
+      { k: 'boldWeight', l: 'Bold weight', d: 'Bold text: Markdown bold and headings, and the preview', o: [[500, 'Medium (500)'], [600, 'Semi-bold (600)'], [700, 'Bold (700)'], [800, 'Extra-bold (800)']] },
+    ], { parent: 'Editor', preview: true, keys: ['fontFamily', 'fontSize', 'fontWeight', 'boldWeight', 'lineHeight', 'ligatures'] }],
+    ['Typing', 'edit', [
+      { k: 'closeBrackets', l: 'Close brackets and quotes automatically', o: ON_OFF },
+      { k: 'closeTags', l: 'Close HTML tags automatically', o: ON_OFF },
+      { k: 'autoComplete', l: 'Show suggestions while typing', d: '⌃Space shows them any time', o: ON_OFF },
+      { k: 'completeMin', l: 'Suggest after', o: [[1, '1 letter'], [2, '2 letters'], [3, '3 letters']] },
+      { k: 'indentNew', l: 'Indentation for new files', d: 'Existing files keep their own', o: [['spaces4', '4 spaces'], ['spaces2', '2 spaces'], ['tabs', 'Tabs']] },
+    ]],
+    ['Code checks', 'bug', [
+      { k: 'liveLint', l: 'Check PHP and JSON while typing', d: 'Problems counter at the top right. PHP is always checked again before saving.', o: ON_OFF },
+    ]],
+    ['On save', 'check', [
+      { k: 'trimTrailing', l: 'Remove trailing spaces', d: 'Not on the cursor’s line, and not in Markdown', o: ON_OFF },
+      { k: 'trimEofBlank', l: 'Remove blank lines at the end of the file', o: ON_OFF },
+      { k: 'finalNewline', l: 'End the file with a newline', o: ON_OFF },
+    ]],
+    ['Tabs', 'doc', [
+      { k: 'maxTabs', l: 'Open tabs, at most', d: 'Opening one more closes the least recently used saved tab', o: [[0, 'No limit'], [5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30']] },
+    ]],
+    ['File tree', 'folder', [
+      { k: 'details', l: 'Show file dates and sizes', o: ON_OFF },
+      { k: 'hidden', l: 'Show hidden files (.htaccess, .env, .git …)', o: ON_OFF },
+      { k: 'recent', l: 'Highlight files changed in the last hour', o: ON_OFF },
+      { k: 'tintDeps', l: 'Tint package and build folders', d: 'node_modules, vendor, dist, uploads, cache …', o: ON_OFF },
+    ]],
+  ];
+
+  // font size, wrap and tree details live in their own keys
+  const getSet = k => k === 'fontSize' ? st.font : k === 'wrap' ? st.wrap : k === 'details' ? st.details : set[k];
+  function putSet(k, v) {
+    if (k === 'fontSize') { st.font = v; try { localStorage.setItem('fx-font', String(v)); } catch {} }
+    else if (k === 'wrap') { if (st.wrap !== v) toggleWrap(); return; }
+    else if (k === 'details') {
+      st.details = v;
+      try { localStorage.setItem('fx-details', v ? '1' : '0'); } catch {}
+    } else { set[k] = v; saveSet(); }
+    applySettings();
+  }
+
+  const setEl = $('#fx-set');
+  let setSec = 0;
+  function openSettings() {
+    hideMenu(); closeFind(); closeCmds(); grepEl.classList.remove('open');
+    setEl.innerHTML = `<div class="fx-set-box" role="dialog" aria-modal="true" aria-label="Editor settings">
+      <div class="fx-set-hd"><b>Editor settings</b>
+        <label class="fx-set-q"><svg><use href="#i-search"/></svg><input id="fx-set-q" type="text" placeholder="Search settings" autocomplete="off" spellcheck="false"></label>
+        <button class="fx-ibtn sm" data-s="close" title="Close (Esc)"><svg><use href="#i-x"/></svg></button></div>
+      <div class="fx-set-bd"><nav class="fx-set-nav">${SET_UI.map(([n, ic, , o], i) => o?.parent
+          ? `<button class="sub" data-sec="${i}">${esc(n)}</button>`
+          : `<button data-sec="${i}"><svg><use href="#i-${ic}"/></svg>${esc(n)}</button>`).join('')}
+        <button data-s="keys"><svg><use href="#i-cli"/></svg>Keyboard shortcuts</button></nav>
+        <div class="fx-set-pane" id="fx-set-pane"></div></div>
+      <div class="fx-set-ft"><span>Changes apply right away and are saved in this browser.</span><button class="fx-btn" data-s="reset">Reset to defaults</button></div>
+    </div>`;
+    setEl.classList.add('open');
+    renderSet();
+    $('#fx-set-q').focus();
+  }
+  function closeSettings() { setEl.classList.remove('open'); setEl.innerHTML = ''; st.active?.ed?.focus(); }
+
+  function setRow(it) {
+    const v = getSet(it.k);
+    let ctl;
+    if (it.r) {
+      const [min, max, step, unit] = it.r;
+      ctl = `<span class="fx-set-rv">${v}${unit}</span><input type="range" data-k="${it.k}" min="${min}" max="${max}" step="${step}" value="${v}">`;
+    } else if (it.o === ON_OFF) {
+      ctl = `<button class="fx-sw ${v ? 'on' : ''}" data-k="${it.k}" role="switch" aria-checked="${v ? 'true' : 'false'}"><i></i></button>`;
+    } else {
+      ctl = `<select data-k="${it.k}">${it.o.map(([val, lab]) => `<option value="${esc(String(val))}" ${String(val) === String(v) ? 'selected' : ''}>${esc(lab)}</option>`).join('')}</select>`;
+    }
+    return `<div class="fx-set-row"><div class="fx-set-l"><div>${esc(it.l)}</div>${it.d ? `<small>${esc(it.d)}</small>` : ''}</div><div class="fx-set-c">${ctl}</div></div>`;
+  }
+  function renderSet() {
+    const pane = $('#fx-set-pane');
+    const q = ($('#fx-set-q')?.value || '').trim().toLowerCase();
+    $$('.fx-set-nav button', setEl).forEach(b => b.classList.toggle('on', !q && +b.dataset.sec === setSec));
+    if (q) {
+      const html = SET_UI.map(([n, , items]) => {
+        const hit = items.filter(it => (it.l + ' ' + (it.d || '') + ' ' + n).toLowerCase().includes(q));
+        return hit.length ? `<h4>${esc(n)}</h4>${hit.map(setRow).join('')}` : '';
+      }).join('');
+      pane.innerHTML = html || '<div class="fx-fr-none">No setting matches</div>';
+      return;
+    }
+    const [n, , items, opt] = SET_UI[setSec];
+    if (opt?.preview) {
+      pane.innerHTML = `<h3>${opt.parent ? `<span class="fx-set-crumb">${esc(opt.parent)} ›</span> ` : ''}${esc(n)}</h3><div class="fx-set-font">
+        <div class="fx-set-font-l">${items.map(setRow).join('')}
+          <button class="fx-set-link" data-s="font-reset">Restore defaults</button></div>
+        <div class="fx-set-pv" contenteditable="plaintext-only" spellcheck="false" aria-label="Font preview — type to try your own text">${fontPreviewHtml()}</div>
+      </div><small class="fx-set-pv-hint">Type in the preview to try your own text.</small>`;
+      return;
+    }
+    pane.innerHTML = `<h3>${esc(n)}</h3>${items.map(setRow).join('')}`;
+  }
+  // text in the Font page's preview (kept while the page is open, like PhpStorm's)
+  const FONT_PREVIEW = `Site Manager is a dashboard for your local sites.
+It gives you clever code editing, a terminal and
+live links, so you can focus on the bright side
+of web development.
+
+<b>Default:</b>
+abcdefghijklmnopqrstuvwxyz
+ABCDEFGHIJKLMNOPQRSTUVWXYZ
+0123456789 (){}[]
++ - * / = .,;:!? #&$%@|^
+
+<b>Bold:</b>
+<b>abcdefghijklmnopqrstuvwxyz</b>
+<b>ABCDEFGHIJKLMNOPQRSTUVWXYZ</b>
+<b>0123456789 (){}[]</b>
+<b>+ - * / = .,;:!? #&$%@|^</b>
+
+<!-- -- != := === >= >- >=> |-> ->
+</> #[ |||> |= ~@ => <= ===`;
+  let fontPreview = FONT_PREVIEW;
+  function fontPreviewHtml() {
+    return esc(fontPreview).replace(/&lt;b&gt;([\s\S]*?)&lt;\/b&gt;/g, '<b>$1</b>');
+  }
+
+  setEl.addEventListener('click', e => {
+    const sec = e.target.closest('[data-sec]');
+    if (sec) { setSec = +sec.dataset.sec; $('#fx-set-q').value = ''; renderSet(); return; }
+    const s = e.target.closest('[data-s]')?.dataset.s;
+    if (s === 'close') { closeSettings(); return; }
+    if (s === 'keys') { closeSettings(); openCmds(); return; }
+    if (s === 'font-reset') {
+      for (const k of SET_UI[setSec][3].keys) if (k !== 'fontSize') set[k] = SET_DEF[k];
+      saveSet();
+      st.font = 12.5; try { localStorage.setItem('fx-font', '12.5'); } catch {}
+      fontPreview = FONT_PREVIEW;
+      applySettings(); renderSet();
+      status('Font settings restored', 'ok');
+      return;
+    }
+    if (s === 'reset') {
+      Object.assign(set, SET_DEF); saveSet();
+      st.font = 12.5; try { localStorage.setItem('fx-font', '12.5'); } catch {}
+      if (st.wrap) toggleWrap();
+      if (st.details) putSet('details', false);
+      applySettings(); renderSet();
+      status('Editor settings reset', 'ok');
+      return;
+    }
+    const sw = e.target.closest('.fx-sw');
+    if (sw) {
+      const on = !sw.classList.contains('on');
+      sw.classList.toggle('on', on);
+      sw.setAttribute('aria-checked', on ? 'true' : 'false');
+      putSet(sw.dataset.k, on);
+    }
+  });
+  setEl.addEventListener('input', e => {
+    const el = e.target;
+    if (el.id === 'fx-set-q') { renderSet(); return; }
+    if (el.classList.contains('fx-set-pv')) { fontPreview = el.innerText; return; }
+    if (el.type === 'range') {
+      const v = +el.value;
+      el.previousElementSibling.textContent = v + (SET_UI.flatMap(x => x[2]).find(i => i.k === el.dataset.k)?.r[3] || '');
+      putSet(el.dataset.k, v);
+    }
+  });
+  setEl.addEventListener('change', e => {
+    const el = e.target;
+    if (el.tagName !== 'SELECT') return;
+    const cur = getSet(el.dataset.k);
+    putSet(el.dataset.k, typeof cur === 'number' ? +el.value : el.value);
+  });
+  setEl.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); closeSettings(); } });
+  setEl.addEventListener('mousedown', e => { if (e.target === setEl) closeSettings(); });
+  $('#fx-ab-set').addEventListener('click', openSettings);
+
   // ═════════════════════════════════════════════════════════════════════
   //  OPEN / CLOSE / SWITCH SITE
   // ═════════════════════════════════════════════════════════════════════
@@ -1271,12 +3565,12 @@ const fx = (() => {
       if (v === 'save') for (const t of st.tabs.filter(t => t.dirty)) if (!(await save(t))) { siteSel.value = st.site; return false; }
     }
     [...st.tabs].forEach(t => closeTab(t, true));
-    Object.assign(st, { site, dirs: new Map(), sel: '', clip: null, info: null });
+    Object.assign(st, { site, dirs: new Map(), sel: '', clip: null, info: null, closed: [] });
     siteSel.value = site;
     $('#fx-root-name').textContent = site;
     const saved = restored();
     st.expanded = new Set(saved.expanded || []);
-    treeEl.innerHTML = '<div class="fx-loading">Loading…</div>';
+    treeEl.innerHTML = skelTree(0, 12);
     const [info] = await Promise.all([get('fm_info'), loadDir('')]);
     if (!info.ok) { treeEl.innerHTML = `<div class="fx-loading">${esc(info.error || 'Could not open this site')}</div>`; return false; }
     st.info = info;
@@ -1289,6 +3583,8 @@ const fx = (() => {
     for (const p of saved.tabs || []) await openFile(p, false);
     const act = st.tabs.find(t => t.path === saved.active);
     if (act) activate(act, false);
+    termForSite();
+    indexSite();                            // code navigation (⌘-click, hover docs) — in the background
     return true;
   }
   siteSel.addEventListener('change', () => switchSite(siteSel.value));
@@ -1317,6 +3613,7 @@ const fx = (() => {
       if (v === 'save') { for (const t of st.tabs.filter(t => t.dirty)) if (!(await save(t))) return; }
       else for (const t of st.tabs.filter(t => t.dirty)) await reload(t);
     }
+    toggleFull(false);
     root.classList.remove('open');
     root.setAttribute('aria-hidden', 'true');
     document.body.classList.remove('fx-open');
@@ -1325,7 +3622,6 @@ const fx = (() => {
   }
 
   $('#fx-close').addEventListener('click', close);
-  $('#fx-term').addEventListener('click', () => { if (typeof openTerminal === 'function') openTerminal(st.site, 'bash'); });
 
   // Sidebar toolbar
   $$('[data-fx]', root).forEach(b => b.addEventListener('click', () => ({
@@ -1346,7 +3642,17 @@ const fx = (() => {
   document.addEventListener('keydown', e => {
     if (!root.classList.contains('open') || e.defaultPrevented) return;
     const mod = e.metaKey || e.ctrlKey;
-    if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); openFind(); }
+    // Inside the editor CodeMirror handles EDITOR_CMDS first; out here (tree,
+    // terminal …) the ones that don't need an editor work too.
+    if (window.CodeMirror && !e.target.closest?.('.CodeMirror')) {
+      const name = CodeMirror.keyName(e);
+      const c = name && EDITOR_CMDS.find(c => c.ed === false && c.keys.some(k => canonKey(k) === name));
+      if (c) { e.preventDefault(); runCmd(c); return; }
+    }
+    if (e.key === 'F1' || (mod && e.shiftKey && e.code === 'KeyP')) { e.preventDefault(); openCmds(); }
+    else if (mod && e.shiftKey && e.code === 'KeyF') { e.preventDefault(); openGrep(); }
+    else if (mod && e.altKey && e.code === 'KeyS') { e.preventDefault(); saveAll(); }
+    else if (mod && e.key.toLowerCase() === 'p') { e.preventDefault(); openFind(); }
     else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); save(); }
     else if (e.altKey && e.code === 'KeyW' && st.active) { e.preventDefault(); closeTab(st.active); }
     else if (e.key === 'Escape' && menu.classList.contains('open')) { hideMenu(); }
@@ -1370,6 +3676,7 @@ const fx = (() => {
 
   /** Embedded use: show/hide without the unsaved-changes prompt (tabs stay open). */
   function setActive(on) {
+    if (!on) toggleFull(false);
     root.classList.toggle('open', on);
     root.setAttribute('aria-hidden', on ? 'false' : 'true');
     document.body.classList.toggle('fx-open', on);

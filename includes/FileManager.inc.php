@@ -169,6 +169,13 @@ final class FileManager
         return ['saved' => true, 'hash' => sha1($content), 'size' => strlen($content), 'mtime' => (int)filemtime($abs)];
     }
 
+    /** Check unsaved PHP while it's being edited (the editor's problems counter). */
+    public function lint(string $content, Platform $platform): string
+    {
+        if (strlen($content) > self::MAX_EDIT) throw new FmError('File too large to check');
+        return self::lintPhp($content, $platform);
+    }
+
     /** "" when the PHP parses, otherwise the parser's message. */
     private static function lintPhp(string $content, Platform $platform): string
     {
@@ -422,6 +429,80 @@ final class FileManager
             return $pa <=> $pb ?: strlen($a['path']) <=> strlen($b['path']);
         });
         return ['items' => $hits, 'truncated' => count($hits) >= 100 || $seen >= 60000];
+    }
+
+    /**
+     * Search file contents (the editor's "Search in files").
+     * Text files only (no NUL byte in the first 8 KB, under 2 MB, valid UTF-8),
+     * skipping node_modules/.git; stops at 500 matches, 30 000 files or ~6 s.
+     * $include limits to paths containing that text (e.g. "themes/" or ".php").
+     */
+    public function grep(string $q, bool $case, bool $word, bool $regex, string $include = ''): array
+    {
+        if ($q === '') return ['matches' => [], 'files' => 0, 'scanned' => 0, 'truncated' => false];
+        if (strlen($q) > 500) throw new FmError('Search text is too long');
+
+        $pat = $regex ? str_replace('~', '\~', $q) : preg_quote($q, '~');
+        if ($word) $pat = '\b(?:' . $pat . ')\b';
+        $pat = '~' . $pat . '~u' . ($case ? '' : 'i');
+        if (@preg_match($pat, '') === false) throw new FmError('That is not a valid regular expression');
+
+        $include  = mb_strtolower(trim($include));
+        $deadline = microtime(true) + 6;
+        $out = [];
+        $files = 0;
+        $scanned = 0;
+        $stop = false;
+        $stack = [''];
+        while ($stack && !$stop) {
+            $rel = array_pop($stack);
+            $abs = $this->abs($rel);
+            $names = @scandir($abs) ?: [];
+            sort($names, SORT_NATURAL | SORT_FLAG_CASE);
+            $sub = [];
+            foreach ($names as $name) {
+                if ($name === '.' || $name === '..') continue;
+                $childRel = $rel === '' ? $name : "$rel/$name";
+                $childAbs = $abs . '/' . $name;
+                if (Fs::isLink($childAbs)) continue;
+                if (is_dir($childAbs)) {
+                    if (!in_array($name, self::FIND_SKIP, true)) $sub[] = $childRel;
+                    continue;
+                }
+                if ($include !== '' && !str_contains(mb_strtolower($childRel), $include)) continue;
+                if (++$scanned > 30000 || microtime(true) > $deadline) { $stop = true; break; }
+                $size = @filesize($childAbs);
+                if ($size === false || $size === 0 || $size > 2 * 1024 * 1024) continue;
+                $text = @file_get_contents($childAbs);
+                if ($text === false || str_contains(substr($text, 0, 8192), "\0") || !mb_check_encoding($text, 'UTF-8')) continue;
+                if (!preg_match($pat, $text)) continue;
+
+                $files++;
+                $inFile = 0;
+                foreach (preg_split('/\r\n|\n|\r/', $text) as $i => $line) {
+                    if (!preg_match_all($pat, $line, $mm, PREG_OFFSET_CAPTURE)) continue;
+                    foreach ($mm[0] as [$hit, $byte]) {
+                        if ($hit === '') continue;
+                        $col  = mb_strlen(substr($line, 0, $byte));
+                        $len  = mb_strlen($hit);
+                        $from = max(0, $col - 60);          // short preview around the match
+                        $out[] = [
+                            'path' => $childRel,
+                            'line' => $i + 1,
+                            'col'  => $col,
+                            'len'  => $len,
+                            'pre'  => ($from > 0 ? '…' : '') . ltrim(mb_substr($line, $from, $col - $from)),
+                            'hit'  => mb_substr($hit, 0, 200),
+                            'post' => mb_substr($line, $col + $len, 120),
+                        ];
+                        if (count($out) >= 500) { $stop = true; break 3; }
+                        if (++$inFile >= 100) break 2;     // enough from one file
+                    }
+                }
+            }
+            foreach (array_reverse($sub) as $s) $stack[] = $s;   // depth-first, alphabetical
+        }
+        return ['matches' => $out, 'files' => $files, 'scanned' => min($scanned, 30000), 'truncated' => $stop];
     }
 
     // ── Streams (send a response and exit) ───────────────────────────────

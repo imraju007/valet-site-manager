@@ -150,26 +150,7 @@ body.fx-open { overflow: hidden }
 .fx-site:focus { outline: none; box-shadow: inset 0 0 0 1px var(--cyan) }
 .fx-site-chev { position: absolute; right: 10px; width: 12px !important; height: 12px !important; color: var(--txtm); pointer-events: none }
 
-.fx-find-btn {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-    flex: 0 1 340px;
-    height: 32px;
-    margin-left: auto;
-    padding: 0 6px 0 12px;
-    border-radius: 11px;
-    font-size: 12.5px;
-    color: var(--txtm);
-    background: var(--shell);
-    box-shadow: inset 0 0 0 1px var(--bd);
-    transition: box-shadow .15s, color .15s;
-}
-
-.fx-find-btn span { flex: 1; text-align: left }
-.fx-find-btn:hover { color: var(--txts); box-shadow: inset 0 0 0 1px var(--bd2) }
-
-.fx-hdr-r { display: flex; align-items: center; gap: 6px }
+.fx-hdr-r { display: flex; align-items: center; gap: 6px; margin-left: auto }
 
 .fx-ibtn {
     display: grid;
@@ -338,6 +319,39 @@ body.fx-open { overflow: hidden }
     font-size: 11px;
     color: var(--txtm);
 }
+
+/* ── Skeletons (js: skelTree / skelCode / skelResults) ──
+   Shapes in the theme's text colour at low opacity, with a slow shimmer. */
+.fx-skel {
+    display: block;
+    flex-shrink: 0;
+    height: 9px;
+    border-radius: 4px;
+    background: linear-gradient(90deg,
+        color-mix(in oklab, var(--txt) 13%, transparent) 0%,
+        color-mix(in oklab, var(--txt) 24%, transparent) 40%,
+        color-mix(in oklab, var(--txt) 13%, transparent) 80%) 0 0 / 300% 100%;
+    animation: fx-shimmer 1.6s ease-in-out infinite;
+}
+@keyframes fx-shimmer { from { background-position: 100% 0 } to { background-position: -50% 0 } }
+@media (prefers-reduced-motion: reduce) { .fx-skel { animation: none } }
+
+/* tree: same height and indent as a real row (chevron, icon, name) */
+.fx-skel-row { display: flex; align-items: center; gap: 6px; height: 25px; padding: 0 8px 0 calc(6px + var(--d, 0) * 14px) }
+.fx-skel-chev { width: 9px; height: 9px; border-radius: 2px; opacity: .6 }
+.fx-skel-ic { width: 14px; height: 13px; border-radius: 3px }
+.fx-skel-row > .fx-skel:last-child { max-width: 220px }
+
+/* editor: a gutter of line numbers and indented code lines */
+.fx-skel-code { position: absolute; inset: 0; overflow: hidden; padding-top: 4px; background: var(--fx-ed) }
+.fx-skel-line { display: flex; align-items: center; height: calc(var(--fx-fs, 12.5px) * var(--fx-lh, 1.65)) }
+.fx-skel-ln { width: 18px; height: 8px; margin: 0 22px 0 10px; opacity: .55 }
+.fx-skel-line > .fx-skel:not(.fx-skel-ln) { height: 10px; max-width: 620px }
+
+/* search results */
+.fx-skel-res { padding: 4px 0 6px }
+.fx-skel-sub { padding-left: 34px }
+.fx-skel-sub .fx-skel-ln { margin: 0 10px 0 0 }
 
 .fx-rename {
     flex: 1;
@@ -588,7 +602,7 @@ button.fx-st:hover { color: var(--txtb); background: var(--fx-act) }
     inset: 0;
     height: auto;
     font-family: 'JetBrains Mono', monospace;
-    font-size: 12.5px;
+    font-size: var(--fx-fs, 12.5px);      /* ⌘= / ⌘- (js: zoom) */
     line-height: 1.65;
     color: var(--fx-txt);
     background: var(--fx-ed);
@@ -600,7 +614,7 @@ button.fx-st:hover { color: var(--txtb); background: var(--fx-act) }
 
 /* fold arrows on both ends of a block (js: foldMarkers):
    ▾ opens a block, ▴ closes it, ▸ = folded. Faint until the editor is hovered. */
-.fx .fx-fold { width: 18px }
+.fx .fx-fold { width: 14px }
 .fx .fx-fold-m { cursor: pointer; display: flex; align-items: center; justify-content: center; height: 1.65em /* one line */; color: var(--fx-ln); opacity: .55 }
 .fx .fx-fold-m::after {
     content: '';
@@ -877,11 +891,851 @@ button.fx-st:hover { color: var(--txtb); background: var(--fx-act) }
 .fx-note span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .fx-note .fx-btn { height: 28px; padding: 0 12px; border-radius: 9px }
 
+/* ── Editor extras ───────────────────────────────────────────────────── */
+/* other copies of the word under the cursor */
+.fx .cm-fx-same { background: color-mix(in oklab, var(--cyan) 16%, transparent); border-radius: 2px; box-shadow: 0 0 0 1px color-mix(in oklab, var(--cyan) 30%, transparent) }
+/* marks on the scrollbar: search matches (amber) and copies of the selection (cyan) */
+.fx .CodeMirror-search-match { background: var(--amb); border: 0; opacity: .75 }
+.fx .CodeMirror-selection-highlight-scrollbar { background: var(--cyan); opacity: .6 }
+/* several cursors */
+.fx .CodeMirror-cursors .CodeMirror-cursor { border-left: 2px solid var(--cyan) }
+
+/* autocomplete list (attached to <body>) */
+.CodeMirror-hints {
+    z-index: 3000;
+    max-height: 260px;
+    padding: 4px;
+    border: 0;
+    border-radius: 10px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+    background: var(--sur);
+    box-shadow: inset 0 0 0 1px var(--bd2), 0 16px 40px -12px rgba(0, 0, 0, .5);
+}
+.CodeMirror-hint { padding: 3px 10px; border-radius: 6px; color: var(--txts); line-height: 1.5 }
+li.CodeMirror-hint-active { color: var(--txtb); background: var(--cyand) }
+
+/* header "Search in files" button */
+.fx-ibtn-t { display: flex; gap: 8px; width: auto; padding: 0 6px 0 11px; font-size: 12.5px; color: var(--txtm); background: var(--shell) }
+.fx-ibtn-t svg { width: 14px; height: 14px }
+.fx-ibtn-t:hover kbd { background: transparent; color: inherit }
+
+/* menus: the current choice */
+.fx-mi.on { color: var(--txtb) }
+.fx-mi.on::before { content: '✓'; width: 12px; color: var(--cyan); font-weight: 700 }
+.fx-mi:not(.on)::before { content: ''; width: 12px }
+.fx-mi:has(svg)::before { display: none }
+
+/* search in files */
+.fx-grep-box { width: min(780px, calc(100% - 32px)) }
+.fx-grep.open { padding-top: 7vh }
+.fx-gt {
+    flex: none;
+    height: 24px;
+    min-width: 26px;
+    padding: 0 6px;
+    border-radius: 6px;
+    font: 600 11.5px 'JetBrains Mono', monospace;
+    color: var(--txtm);
+}
+.fx-gt:hover { color: var(--txtb); background: var(--shell) }
+.fx-gt.on { color: var(--cyan); background: var(--cyand); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cyan) 40%, transparent) }
+.fx-grep-inc { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px; border-bottom: 1px solid var(--bd); font-size: 11.5px; color: var(--txtm) }
+.fx-grep-inc input { flex: 1; min-width: 0; border: 0; outline: none; font: 400 12px 'JetBrains Mono', monospace; color: var(--txtb); background: transparent }
+.fx-grep-sum { padding: 8px 16px 2px; font-size: 11.5px; color: var(--txtm) }
+.fx-grep-sum:empty { display: none }
+.fx-grep-sum .err { color: var(--red) }
+.fx-grep-sum .spin { width: 10px; height: 10px; vertical-align: -1px }
+.fx-grep-res { max-height: 60vh }
+.fx-gf { display: flex; align-items: center; gap: 8px; padding: 9px 10px 4px; font-size: 12px; color: var(--txts); cursor: pointer; position: sticky; top: -6px; background: var(--sur); z-index: 1 }
+.fx-gf .fx-fr-p { flex: 1 }
+.fx-gc { padding: 0 7px; border-radius: 999px; font: 600 10px 'JetBrains Mono', monospace; line-height: 17px; color: var(--txt); background: var(--shell) }
+.fx-gl { gap: 12px; padding: 4px 10px 4px 34px; border-radius: 8px }
+.fx-gn { flex: none; min-width: 30px; text-align: right; font: 400 10.5px 'JetBrains Mono', monospace; color: var(--txtm) }
+.fx-gx { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font: 400 11.5px 'JetBrains Mono', monospace; color: var(--txt) }
+.fx-gx mark { color: var(--txtb); background: color-mix(in oklab, var(--amb) 38%, transparent); border-radius: 2px }
+.fx-gl.on .fx-gx { color: var(--txts) }
+
+/* command palette */
+.fx-cmd-gt { font: 700 16px 'JetBrains Mono', monospace; color: var(--cyan) }
+#fx-cmd .fx-fr { justify-content: space-between }
+.fx-cmd-n { font-weight: 500 }
+
+/* header toggles that are on (terminal shown, full screen) */
+.fx-ibtn.on, .fx-ibtn[aria-pressed="true"] { color: var(--cyan); background: var(--cyand); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cyan) 40%, transparent) }
+
+/* ── Terminal panel (js: TERMINAL PANEL) ─────────────────────────────── */
+.fx-tm {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    min-height: 90px;
+    border-top: 1px solid var(--bd);
+    background: var(--fx-ed2);
+}
+.fx-tm[hidden] { display: none }
+.fx-tm-grip { position: absolute; top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize; z-index: 2 }
+.fx-tm-grip:hover, .fx-resizing .fx-tm-grip { background: linear-gradient(var(--cyan), var(--cyan)) center / 100% 2px no-repeat }
+.fx-resizing, .fx-resizing * { cursor: row-resize !important; user-select: none }
+
+.fx-tm-bar { display: flex; align-items: center; gap: 2px; height: 34px; padding: 0 6px 0 12px; flex-shrink: 0 }
+.fx-tm-t { margin-right: 8px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--txtm) }
+.fx-tm-tabs { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none }
+.fx-tm-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    height: 26px;
+    padding: 0 4px 0 9px;
+    border-radius: 7px;
+    font: 400 11.5px 'JetBrains Mono', monospace;
+    color: var(--txtm);
+    cursor: pointer;
+}
+.fx-tm-tab:hover { color: var(--txts); background: var(--fx-act) }
+.fx-tm-tab.on { color: var(--txtb); background: var(--fx-ed); box-shadow: inset 0 0 0 1px var(--bd) }
+.fx-tm-tab i { width: 6px; height: 6px; border-radius: 50%; background: var(--txtm); opacity: .5 }
+.fx-tm-tab.run i { background: var(--grn); opacity: 1; animation: fx-tm-pulse 1.4s ease-in-out infinite }
+@keyframes fx-tm-pulse { 50% { opacity: .35 } }
+.fx-tm-x { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; color: var(--txtm); opacity: 0 }
+.fx-tm-x svg { width: 10px; height: 10px }
+.fx-tm-tab:hover .fx-tm-x, .fx-tm-tab.on .fx-tm-x { opacity: 1 }
+.fx-tm-x:hover { color: var(--txtb); background: var(--shell) }
+
+.fx-tm-outs { position: relative; flex: 1; min-height: 0 }
+.fx-tm-out {
+    position: absolute;
+    inset: 0;
+    display: none;
+    overflow: auto;
+    padding: 6px 14px 8px;
+    font: 400 calc(var(--fx-fs, 12.5px) - .5px) / 1.55 'JetBrains Mono', monospace;
+    color: var(--fx-txt);
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+}
+.fx-tm-out.active { display: block }
+.fx-tl { min-height: 1.55em }
+.fx-tl-cmd { margin-top: 8px; color: var(--txtb) }
+.fx-tl-cmd:first-child { margin-top: 0 }
+.fx-tl-ps { color: var(--cyan) }
+.fx-tl-info { color: var(--txtm); font-style: italic }
+.fx-tl-err { color: var(--red) }
+
+.fx-tm-in { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 8px 0 14px; border-top: 1px solid var(--bd); flex-shrink: 0 }
+.fx-tm-ps { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px 'JetBrains Mono', monospace; color: var(--cyan) }
+.fx-tm-cmd { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; font: 400 12.5px 'JetBrains Mono', monospace; color: var(--txtb); background: transparent }
+.fx-tm-cmd[readonly] { color: var(--txtm) }
+.fx-tm-stop { height: 26px; padding: 0 10px; border-radius: 8px; font-size: 11.5px }
+.fx-tm-stop span { opacity: .65; font-family: 'JetBrains Mono', monospace }
+
+/* ── File tree hidden (⌘B; default in full screen) ── */
+.fx.fx-notree .fx-body { grid-template-columns: minmax(0, 1fr) }
+.fx.fx-notree .fx-side { display: none }
+
+/* ── Full screen: editor + terminal fill the whole window ── */
+#fx.fx-max {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    padding: 0;
+    gap: 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--fx-ed);
+    box-shadow: none;
+    transform: none;
+    opacity: 1;
+    visibility: visible;
+}
+#fx.fx-max .fx-hdr { display: none }
+#fx.fx-max .fx-body { border: 0; border-radius: 0 }
+body.fx-max-open { overflow: hidden }
+
+/* ═══ IDE layout ══════════════════════════════════════════════════════
+   navigation bar (site › folders › file › function)
+   tool strip | file tree | tabs + editor + terminal
+   status bar (information only)
+   One seamless frame with hairline dividers, like PhpStorm / VS Code.  */
+:root { --fx-guide: rgba(255, 255, 255, .07) }
+[data-theme="light"] { --fx-guide: rgba(21, 22, 20, .09) }
+
+.fx { gap: 0; padding: 0; overflow: hidden; background: var(--fx-ed) }
+.fx-hdr { padding: 8px 10px 8px 14px; background: var(--fx-ed2); border-bottom: 1px solid var(--bd) }
+.fx.fx-embedded .fx-hdr { display: none }
+
+/* navigation bar */
+.fx-crumbs {
+    gap: 1px;
+    min-height: 32px;
+    padding: 0 10px;
+    font-size: 12px;
+    color: var(--txt);
+    background: var(--fx-ed2);
+    border-bottom: 1px solid var(--bd);
+}
+.fx-crumbs:empty { display: flex }
+.fx-crumb { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 5px }
+.fx-crumb:last-child { color: var(--txtb); font-weight: 500 }
+.fx-crumb.site { color: var(--txtb); font-weight: 600 }
+.fx-crumb.site i { width: 8px; height: 8px; border-radius: 2px; background: var(--cyan) }
+.fx-crumb.file, .fx-crumb.sym { color: var(--txtb) }
+.fx-crumb .fx-ext { min-width: 0 }
+svg.fx-crumb-sep { width: 9px !important; height: 9px !important; color: var(--txtm); opacity: .8 }
+.fx-sym { display: grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; font: 700 9px/1 'JetBrains Mono', monospace; color: #fff; background: #e0675a }
+.fx-sym.class { background: #4f8fe8 }
+.fx-sym.head { background: var(--txtm) }
+.fx-sym.var { background: #d9822b }
+
+/* frame */
+.fx-body { gap: 0; grid-template-columns: 36px var(--fx-side, 300px) minmax(0, 1fr) }
+.fx.fx-notree .fx-body { grid-template-columns: 36px minmax(0, 1fr) }
+
+/* tool strip */
+.fx-act {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 8px 0;
+    background: var(--fx-ed2);
+    border-right: 1px solid var(--bd);
+}
+.fx-ab-gap { flex: 1 }
+.fx-ab { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: var(--txtm) }
+.fx-ab svg { width: 16px !important; height: 16px !important }
+.fx-ab:hover { color: var(--txtb); background: var(--fx-act) }
+.fx-ab[aria-pressed="true"] { color: var(--txtb); background: var(--cyand) }
+.fx-ab[aria-pressed="true"]::before { content: ''; position: absolute; left: -4px; top: 8px; bottom: 8px; width: 2px; border-radius: 2px; background: var(--cyan) }
+.fx-ab[data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: calc(100% + 8px);
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 40;
+    padding: 4px 9px;
+    border-radius: 6px;
+    font: 500 11.5px 'Space Grotesk', system-ui, sans-serif;
+    white-space: nowrap;
+    color: var(--txtb);
+    background: var(--sur);
+    box-shadow: inset 0 0 0 1px var(--bd2), 0 8px 24px -8px rgba(0, 0, 0, .5);
+    pointer-events: none;
+}
+
+/* file tree */
+.fx-side { position: relative; border-radius: 0; box-shadow: none; background: var(--fx-ed2); border-right: 1px solid var(--bd) }
+.fx-side-grip { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; z-index: 3; cursor: col-resize }
+.fx-side-grip:hover, .fx-resizing-x .fx-side-grip { background: linear-gradient(var(--cyan), var(--cyan)) center / 2px 100% no-repeat }
+.fx-resizing-x, .fx-resizing-x * { cursor: col-resize !important; user-select: none }
+.fx-side-bar { padding: 6px 6px 4px 12px }
+.fx-side-bar .fx-ibtn[aria-pressed="true"] { color: var(--cyan); background: var(--cyand) }
+.fx-side-foot { display: none }
+.fx-tree { padding: 0 4px 12px; font-size: 13px }
+.fx-tree.drop-root { border-radius: 0 }
+.fx-row { height: 25px; border-radius: 5px }
+.fx-name { flex: 0 1 auto }
+.fx-meta { flex: 0 10 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-left: 4px; font-size: 11px; font-weight: 400; color: var(--txtm) }
+.fx-row > .fx-link, .fx-row > .fx-dirty-dot { margin-left: auto }
+.fx-row.dep { background: color-mix(in oklab, var(--amb) 7%, transparent) }
+.fx-row.dep:hover { background: color-mix(in oklab, var(--amb) 12%, transparent) }
+.fx-row.dep .fx-name, .fx-row.dep .fx-ic.dir { color: color-mix(in oklab, var(--amb) 72%, var(--txt)) }
+.fx-row.recent .fx-name { color: var(--cyan) }
+.fx-row.sel { background: var(--cyand) }
+/* Horizontal scroll for deep folders and long names: one column as wide as the
+   widest row (never narrower than the panel), so every row's hover/selection
+   spans the full scroll width and names show in full instead of "…". */
+.fx-tree { display: grid; grid-template-columns: minmax(100%, max-content); align-content: start; overflow: auto }
+.fx-tree > * { min-width: 0 }
+.fx-row .fx-name { overflow: visible; text-overflow: clip; flex-shrink: 0 }
+
+/* tab bar */
+.fx-main { border-radius: 0; box-shadow: none }
+.fx-tabbar { display: flex; align-items: stretch; min-height: 31px; flex-shrink: 0; background: var(--fx-ed2); border-bottom: 1px solid var(--bd) }
+.fx-tabs { flex: 1; min-height: 31px; padding: 0; gap: 0; align-items: stretch; background: none }
+.fx-tabs:empty { display: flex }
+.fx-tab { height: auto; padding: 0 6px 0 12px; border-radius: 0; font-size: 12.5px }
+.fx-tab.active { background: var(--fx-ed); box-shadow: inset 0 -2px 0 var(--cyan) }
+.fx-tab-x { opacity: 0 }
+.fx-tab:hover .fx-tab-x, .fx-tab.active .fx-tab-x, .fx-tab.dirty .fx-tab-x { opacity: 1 }
+.fx-tabs-more { align-self: center; margin: 0 6px }
+
+/* editor */
+.fx .CodeMirror-linenumber { min-width: 20px; padding: 0 6px 0 8px }
+.fx .CodeMirror-activeline-gutter .CodeMirror-linenumber { color: var(--fx-ln-a); font-weight: 700 }
+.fx .CodeMirror-ruler { border-left: 1px solid var(--fx-guide) !important }
+.fx .fx-err-line { background: color-mix(in oklab, var(--red) 11%, transparent) }
+.fx .fx-err-line .CodeMirror-line { text-decoration: underline wavy color-mix(in oklab, var(--red) 70%, transparent) 1px; text-underline-offset: 3px }
+.fx .fx-err-gut .CodeMirror-linenumber { color: var(--red); font-weight: 700 }
+.fx .fx-err-mark { background: var(--red) }
+.fx-probs {
+    position: absolute;
+    top: 6px;
+    right: 22px;
+    z-index: 4;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 6px;
+    font: 600 11px 'JetBrains Mono', monospace;
+    background: var(--fx-ed);
+    box-shadow: inset 0 0 0 1px var(--bd);
+    opacity: .85;
+}
+.fx-probs:hover { opacity: 1; box-shadow: inset 0 0 0 1px var(--bd2) }
+.fx-probs[hidden] { display: none }
+.fx-probs svg { width: 12px !important; height: 12px !important }
+.fx-probs.ok { color: var(--grn); padding: 0 6px }
+.fx-probs.bad { color: var(--red); cursor: pointer }
+
+/* status bar: information only */
+.fx-status { min-height: 28px; padding: 0 8px 0 12px; gap: 2px; background: var(--fx-ed2); border-top: 1px solid var(--bd) }
+.fx-status:empty { display: flex }
+.fx-st-msg { order: -1; margin: 0 auto 0 0; padding: 0 8px 0 0 }
+.fx-st { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 5px }
+.fx-st svg { width: 12px !important; height: 12px !important }
+.fx-st.run { color: var(--grn) }
+.fx-st.run::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: fx-tm-pulse 1.4s ease-in-out infinite }
+.fx-st-save { height: 22px; margin-left: 6px; padding: 0 10px; border-radius: 6px; font-size: 11.5px }
+.fx-st-save span { opacity: .6; font-weight: 500 }
+
+/* ── From the editor settings (js: applyFont / applySettings) ── */
+.fx .CodeMirror .cm-strong, .fx .CodeMirror .cm-header { font-weight: var(--fx-fwb, 700) }
+.fx .CodeMirror { font-family: var(--fx-ff, 'JetBrains Mono', monospace); font-weight: var(--fx-fw, 400); line-height: var(--fx-lh, 1.65); font-variant-ligatures: var(--fx-lig, none) }
+.fx .fx-fold-m { height: calc(var(--fx-lh, 1.65) * 1em) }
+.fx-tm-out { font-family: var(--fx-ff, 'JetBrains Mono', monospace); font-weight: var(--fx-fw, 400) }
+.fx.fx-cur-block .CodeMirror-cursor { width: auto; min-width: .6em; border-left: 0 !important; background: color-mix(in oklab, var(--cyan) 55%, transparent) }
+.fx.fx-nofold .fx-fold { display: none }
+.fx.fx-noguides .CodeMirror-line { background-image: none !important }
+/* show whitespace */
+.fx .cm-fx-sp { background: radial-gradient(circle, color-mix(in oklab, var(--fx-ln) 85%, transparent) .09em, transparent .1em) 0 50% / 1ch 1em repeat-x }
+.fx .cm-fx-tb { background: linear-gradient(color-mix(in oklab, var(--fx-ln) 70%, transparent), color-mix(in oklab, var(--fx-ln) 70%, transparent)) .15em 50% / calc(100% - .5em) 1px no-repeat }
+.fx .cm-fx-trail { background: color-mix(in oklab, var(--red) 22%, transparent) }
+
+/* sticky lines */
+.fx-sticky {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 14px;
+    z-index: 5;
+    background: var(--fx-ed);
+    border-bottom: 1px solid var(--bd);
+    box-shadow: 0 6px 12px -8px rgba(0, 0, 0, .45);
+    font-family: var(--fx-ff, 'JetBrains Mono', monospace);
+    line-height: var(--fx-lh, 1.65);
+}
+.fx-sticky[hidden] { display: none }
+.fx-sticky-l { display: flex; cursor: pointer; white-space: pre; overflow: hidden }
+.fx-sticky-l:hover { background: var(--fx-act) }
+.fx-sticky-n { flex: none; width: var(--gw, 50px); padding-right: 28px; text-align: right; color: var(--fx-ln); background: var(--fx-gut); box-sizing: border-box }
+.fx-sticky-t { padding-left: 14px; overflow: hidden; text-overflow: ellipsis; color: var(--fx-txt) }
+
+/* ── Terminal, PhpStorm-like: "Terminal  Local ×  Local (2) ×  + ⌄ … ⋮ —",
+      plain output, the prompt inline after it with a block cursor ── */
+.fx-tm { background: var(--fx-ed) }
+.fx-tm-bar { height: 36px; gap: 2px; padding: 0 6px 0 16px; background: var(--fx-ed2); border-bottom: 1px solid var(--bd) }
+.fx-tm-t { margin-right: 14px; font-size: 12.5px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--txtb) }
+.fx-tm-tabs { flex: 0 1 auto; align-self: stretch; gap: 0 }
+.fx-tm-tab {
+    position: relative;
+    align-self: stretch;
+    height: auto;
+    padding: 0 6px 0 14px;
+    border-radius: 0;
+    font: 400 12.5px 'Space Grotesk', system-ui, sans-serif;
+    color: var(--txt);
+    background: none !important;
+    box-shadow: none !important;
+}
+.fx-tm-tab:hover, .fx-tm-tab.on { color: var(--txtb) }
+.fx-tm-tab.on::after { content: ''; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; border-radius: 2px; background: var(--cyan) }
+.fx-tm-tab i { width: 6px; height: 6px; margin-right: -2px; border-radius: 50%; background: var(--grn); animation: fx-tm-pulse 1.4s ease-in-out infinite }
+.fx-tm-x { opacity: .55 }
+.fx-tm-tab:hover .fx-tm-x, .fx-tm-tab.on .fx-tm-x { opacity: .9 }
+.fx-tm-tb { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; color: var(--txt) }
+.fx-tm-tb svg { width: 14px !important; height: 14px !important }
+.fx-tm-tb:hover { color: var(--txtb); background: var(--fx-act) }
+.fx-tm-sp { flex: 1 }
+.fx-tm-stop { height: 24px; margin-right: 6px; padding: 0 10px; border-radius: 6px; font-size: 11.5px }
+.fx-tm-stop[hidden] { display: none }      /* .fx-btn's display would win over [hidden] */
+
+.fx-tm-out { padding: 8px 14px 12px; font-size: calc(var(--fx-fs, 12.5px) + .5px); line-height: 1.45; color: var(--fx-txt); cursor: text }
+.fx-tl { min-height: 1.45em }
+.fx-tl-cmd { margin-top: 0; color: var(--fx-txt) }
+.fx-tl-ps { color: var(--fx-txt) }
+.fx-tl-info { color: var(--txtm); font-style: normal }
+.fx-tm-in { display: flex; align-items: stretch; height: auto; gap: 0; padding: 0; border: 0; font: inherit; line-height: inherit }
+#fx-tm > .fx-tm-in { display: none }      /* parked: no terminal open */
+.fx-tm-ps { flex: none; max-width: none; margin-right: 1ch; font: inherit; color: var(--fx-txt); white-space: pre }
+.fx-tm-ps:empty { margin: 0 }
+.fx-tm-field { position: relative; flex: 1; min-width: 0; display: flex }
+.fx-tm-cmd { flex: 1; min-width: 0; height: auto; padding: 0; border: 0; border-radius: 0; font: inherit; line-height: inherit; color: var(--fx-txt); background: transparent; caret-color: transparent; -webkit-appearance: none; appearance: none }
+/* no field look at all — only the block cursor (the app's global focus ring would draw a box) */
+.fx .fx-tm-cmd:focus, .fx .fx-tm-cmd:focus-visible { outline: none; box-shadow: none; border: 0 }
+.fx-tm-cmd[readonly] { color: var(--fx-txt) }
+.fx-tm-cur {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1ch;
+    overflow: hidden;
+    font-style: normal;
+    text-align: center;
+    color: var(--fx-ed);
+    background: var(--fx-txt);
+    pointer-events: none;
+    animation: fx-blink 1.06s steps(1) infinite;
+}
+.fx-tm-cmd:not(:focus) + .fx-tm-cur { color: transparent; background: none; box-shadow: inset 0 0 0 1px var(--fx-txt); animation: none }
+.fx-tm-in.sel .fx-tm-cur { display: none }
+.fx-tm-in.sel .fx-tm-cmd { caret-color: var(--fx-txt) }
+@keyframes fx-blink { 50% { opacity: 0 } }
+
+/* settings */
+.fx-set { position: absolute; inset: 0; z-index: 25; display: none }
+.fx-set.open {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: color-mix(in oklab, var(--bg) 50%, transparent);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+}
+.fx-set-box {
+    display: flex;
+    flex-direction: column;
+    width: min(860px, 100%);
+    height: min(620px, 100%);
+    border-radius: 14px;
+    overflow: hidden;
+    background: var(--sur);
+    box-shadow: inset 0 0 0 1px var(--bd2), 0 30px 80px -20px rgba(0, 0, 0, .55);
+    animation: fx-pop .16s ease;
+}
+.fx-set-hd { display: flex; align-items: center; gap: 12px; height: 50px; padding: 0 10px 0 18px; border-bottom: 1px solid var(--bd); flex-shrink: 0 }
+.fx-set-hd b { font-size: 14px; font-weight: 600; color: var(--txtb) }
+.fx-set-q { display: flex; align-items: center; gap: 8px; margin-left: auto; width: 240px; height: 30px; padding: 0 10px; border-radius: 8px; color: var(--txtm); background: var(--shell); box-shadow: inset 0 0 0 1px var(--bd) }
+.fx-set-q:focus-within { box-shadow: inset 0 0 0 1px var(--cyan) }
+.fx-set-q svg { width: 13px !important; height: 13px !important }
+.fx-set-q input { flex: 1; min-width: 0; border: 0; outline: none; font-size: 12.5px; color: var(--txtb); background: transparent }
+.fx-set-bd { flex: 1; min-height: 0; display: grid; grid-template-columns: 200px minmax(0, 1fr) }
+.fx-set-nav { display: flex; flex-direction: column; gap: 1px; margin-left: 1px; padding: 10px 8px; overflow-y: auto; background: var(--fx-ed2); border-right: 1px solid var(--bd) }
+.fx-set-nav button { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; text-align: left; color: var(--txt) }
+.fx-set-nav button svg { width: 14px !important; height: 14px !important; color: var(--txtm) }
+.fx-set-nav button:hover { color: var(--txtb); background: var(--fx-act) }
+.fx-set-nav button.on { color: var(--txtb); background: var(--cyand) }
+.fx-set-nav button.on svg { color: var(--cyan) }
+.fx-set-nav button[data-s="keys"] { margin-top: auto }
+/* sub-page (Editor › Font): indented under its parent, like PhpStorm's settings tree */
+.fx-set-nav button.sub { height: 28px; padding-left: 33px; font-size: 12px; color: var(--txts) }
+.fx-set-pane h3 .fx-set-crumb { font-weight: 500; color: var(--txtm) }
+.fx-set-pane { overflow-y: auto; padding: 6px 22px 22px }
+.fx-set-pane h3 { margin: 14px 0 6px; font-size: 15px; font-weight: 600; color: var(--txtb) }
+.fx-set-pane h4 { margin: 16px 0 2px; font-size: 10.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--txtm) }
+.fx-set-row { display: flex; align-items: center; gap: 16px; min-height: 50px; padding: 8px 0; border-bottom: 1px solid var(--bd) }
+.fx-set-row:last-child { border-bottom: 0 }
+.fx-set-l { flex: 1; min-width: 0; font-size: 13px; color: var(--txts) }
+.fx-set-l small { display: block; margin-top: 2px; font-size: 11.5px; color: var(--txtm) }
+.fx-set-c { display: flex; align-items: center; gap: 10px; flex-shrink: 0 }
+.fx-set-c select { height: 30px; min-width: 170px; padding: 0 10px; border: 0; border-radius: 8px; font-size: 12.5px; color: var(--txtb); background: var(--shell); box-shadow: inset 0 0 0 1px var(--bd2); outline: none }
+/* own arrow, with room on the right (the browser's sits tight against the edge) */
+.fx-set-c select {
+    -webkit-appearance: none; appearance: none;
+    padding: 0 34px 0 11px;
+    background: var(--shell) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5' fill='none' stroke='%238d9097' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center / 12px 12px;
+    cursor: pointer;
+}
+.fx-set-c select:focus { box-shadow: inset 0 0 0 1px var(--cyan) }
+.fx-set-c input[type="range"] { width: 170px; accent-color: var(--cyan) }
+.fx-set-rv { min-width: 54px; text-align: right; font: 500 12px 'JetBrains Mono', monospace; color: var(--txtb) }
+.fx-sw { position: relative; width: 36px; height: 20px; border-radius: 999px; background: var(--shell); box-shadow: inset 0 0 0 1px var(--bd2); transition: background .15s }
+.fx-sw i { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--txtm); transition: transform .15s, background .15s }
+.fx-sw.on { background: var(--cyan); box-shadow: none }
+.fx-sw.on i { transform: translateX(16px); background: #fff }
+/* Font page: options left, live preview right (like PhpStorm's Editor › Font) */
+.fx-set-font { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(260px, 1fr); gap: 22px; align-items: start }
+.fx-set-font .fx-set-c select { min-width: 150px }
+.fx-set-font .fx-set-c input[type="range"] { width: 120px }
+.fx-set-link { margin-top: 12px; padding: 0; font-size: 12.5px; color: var(--cyan); background: none; border: 0; cursor: pointer }
+.fx-set-link:hover { text-decoration: underline }
+.fx-set-pv {
+    position: sticky; top: 8px;
+    max-height: 460px; overflow: auto;
+    margin-top: 6px; padding: 12px 16px;
+    border-radius: 10px;
+    white-space: pre; tab-size: 4;
+    font-family: var(--fx-ff, 'JetBrains Mono', monospace);
+    font-size: var(--fx-fs, 12.5px);
+    font-weight: var(--fx-fw, 400);
+    line-height: var(--fx-lh, 1.65);
+    font-variant-ligatures: var(--fx-lig, none);
+    color: var(--fx-txt);
+    background: var(--fx-ed);
+    box-shadow: inset 0 0 0 1px var(--bd);
+    outline: none;
+}
+.fx-set-pv:focus { box-shadow: inset 0 0 0 1px var(--cyan) }
+.fx-set-pv b { font-weight: var(--fx-fwb, 700) }
+.fx-set-pv-hint { display: block; margin-top: 8px; font-size: 11.5px; color: var(--txtm); text-align: right }
+@media (max-width: 900px) { .fx-set-font { grid-template-columns: 1fr } .fx-set-pv { position: static } }
+.fx-set-ft { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px 10px 18px; font-size: 11.5px; color: var(--txtm); border-top: 1px solid var(--bd); flex-shrink: 0 }
+.fx-set-ft .fx-btn { height: 28px; padding: 0 12px; font-size: 12px }
+
+/* ═══ Editor themes (⚙ → Appearance → Theme) ═════════════════════════
+   Each sets the editor tokens (--fx-*) and, inside the explorer only,
+   the app's surface/text/accent tokens, so the tree, tabs, menus,
+   terminal and settings take the theme too. "auto" sets nothing.      */
+.fx .CodeMirror .cm-variable-2 { color: var(--fx-var2, var(--fx-def)) }
+/* any theme: the app's other surface tokens follow the theme's */
+#fx[data-fx-theme] { --ink: var(--txtb); --ink-txt: var(--fx-ed); --sur2: var(--sur); --sur3: var(--fx-act); --bg: var(--fx-ed) }
+
+#fx[data-fx-theme="islands-dark"] {
+    color-scheme: dark;
+    --fx-ed: #1e1f22; --fx-ed2: #2b2d30; --fx-gut: #1e1f22; --fx-ln: #4b5059; --fx-ln-a: #a1a3ab;
+    --fx-sel: #214283; --fx-act: #26282e; --fx-guide: rgba(255, 255, 255, .07);
+    --fx-txt: #bcbec4; --fx-kw: #cf8e6d; --fx-str: #6aab73; --fx-num: #2aacb8; --fx-com: #7a7e85;
+    --fx-def: #56a8f5; --fx-var: #bcbec4; --fx-var2: #c77dbb; --fx-prop: #c77dbb; --fx-tag: #d5b778; --fx-attr: #bababa; --fx-meta: #b3ae60;
+    --sur: #2b2d30; --shell: #1e1f22; --bd: #393b40; --bd2: #4e5157; --hl: rgba(255, 255, 255, .05);
+    --txtm: #6f737a; --txt: #a8adb5; --txts: #ced0d6; --txtb: #dfe1e5;
+    --cyan: #3574f0; --cyand: rgba(53, 116, 240, .22); --cyandh: rgba(53, 116, 240, .32);
+}
+#fx[data-fx-theme="islands-light"] {
+    color-scheme: light;
+    --fx-ed: #ffffff; --fx-ed2: #f7f8fa; --fx-gut: #ffffff; --fx-ln: #aeb3c2; --fx-ln-a: #767a8a;
+    --fx-sel: #a6d2ff; --fx-act: #f5f8fe; --fx-guide: rgba(0, 0, 0, .08);
+    --fx-txt: #080808; --fx-kw: #0033b3; --fx-str: #067d17; --fx-num: #1750eb; --fx-com: #8c8c8c;
+    --fx-def: #00627a; --fx-var: #080808; --fx-var2: #871094; --fx-prop: #871094; --fx-tag: #0033b3; --fx-attr: #174ad4; --fx-meta: #9e880d;
+    --sur: #ffffff; --shell: #f7f8fa; --bd: #ebecf0; --bd2: #dfe1e5; --hl: rgba(0, 0, 0, .04);
+    --txtm: #818594; --txt: #494b57; --txts: #2b2d30; --txtb: #000000;
+    --cyan: #3574f0; --cyand: rgba(53, 116, 240, .14); --cyandh: rgba(53, 116, 240, .22);
+}
+#fx[data-fx-theme="darcula"] {
+    color-scheme: dark;
+    --fx-ed: #2b2b2b; --fx-ed2: #3c3f41; --fx-gut: #313335; --fx-ln: #606366; --fx-ln-a: #a4a3a3;
+    --fx-sel: #214283; --fx-act: #323232; --fx-guide: rgba(255, 255, 255, .08);
+    --fx-txt: #a9b7c6; --fx-kw: #cc7832; --fx-str: #6a8759; --fx-num: #6897bb; --fx-com: #808080;
+    --fx-def: #ffc66d; --fx-var: #a9b7c6; --fx-var2: #9876aa; --fx-prop: #9876aa; --fx-tag: #e8bf6a; --fx-attr: #bababa; --fx-meta: #bbb529;
+    --sur: #3c3f41; --shell: #2b2b2b; --bd: #515151; --bd2: #5e6060; --hl: rgba(255, 255, 255, .04);
+    --txtm: #808080; --txt: #bbbbbb; --txts: #cccccc; --txtb: #e0e0e0;
+    --cyan: #4a88c7; --cyand: rgba(74, 136, 199, .25); --cyandh: rgba(74, 136, 199, .35);
+}
+/* Classic Light = IntelliJ Light (classic UI): navy keywords, purple
+   fields, green strings, blue numbers, olive annotations, pale yellow line */
+#fx[data-fx-theme="classic-light"] {
+    color-scheme: light;
+    --fx-ed: #ffffff; --fx-ed2: #f2f2f2; --fx-gut: #ffffff; --fx-ln: #adadad; --fx-ln-a: #333333;
+    --fx-sel: #a6d2ff; --fx-act: #fffae3; --fx-guide: rgba(0, 0, 0, .1);
+    --fx-txt: #080808; --fx-kw: #0033b3; --fx-str: #067d17; --fx-num: #1750eb; --fx-com: #8c8c8c;
+    --fx-def: #00627a; --fx-var: #080808; --fx-var2: #871094; --fx-prop: #871094; --fx-tag: #0033b3; --fx-attr: #174ad4; --fx-meta: #9e880d;
+    --sur: #ffffff; --shell: #f2f2f2; --bd: #d1d1d1; --bd2: #c4c4c4; --hl: rgba(0, 0, 0, .04);
+    --txtm: #808080; --txt: #303030; --txts: #1f1f1f; --txtb: #000000;
+    --cyan: #4083c9; --cyand: rgba(64, 131, 201, .14); --cyandh: rgba(64, 131, 201, .22);
+    --fx-tree-sel: #d5d5d5; --fx-tree-sel-on: #2675bf; --fx-tree-sel-txt: #ffffff;
+}
+#fx[data-fx-theme="darcula"] { --fx-tree-sel: #0d293e; --fx-tree-sel-on: #2f65ca; --fx-tree-sel-txt: #ffffff }
+
+/* ═══ Classic layout (Classic Light, Darcula): flat and square, like the
+   pre-2023 IntelliJ UI — grey bars with hairline borders, full-width tree
+   selection (blue when the tree has focus), square tabs with a blue
+   underline. */
+#fx[data-fx-theme="classic-light"] .CodeMirror .cm-comment { font-style: italic }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-act { background: var(--fx-ed2); border-right: 1px solid var(--bd) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-ab { border-radius: 3px }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-ab[aria-pressed="true"] { background: color-mix(in oklab, var(--txtb) 14%, transparent) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-ab[aria-pressed="true"]::before { display: none }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-side { background: var(--fx-ed) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-side-bar { background: var(--fx-ed2); border-bottom: 1px solid var(--bd); padding: 4px 6px 4px 12px }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-side-t { font-size: 12.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--txtb) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tree { padding: 2px 0 12px }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-row { height: 24px; border-radius: 0 }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-row.sel { color: var(--txtb); background: var(--fx-tree-sel) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tree:focus .fx-row.sel { color: var(--fx-tree-sel-txt); background: var(--fx-tree-sel-on); box-shadow: none }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tree:focus .fx-row.sel :is(.fx-name, .fx-meta, .fx-ic, .fx-chev) { color: var(--fx-tree-sel-txt) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-row.dep { background: none }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tabbar { background: var(--fx-ed2); border-bottom: 1px solid var(--bd) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tab { border-radius: 0; font-size: 12.5px }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tab.active { background: var(--fx-ed); box-shadow: inset 0 -3px 0 var(--cyan) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tab-x { opacity: .7 }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-crumbs { background: var(--fx-ed2) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-crumb { border-radius: 2px }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-status { background: var(--fx-ed2) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-st { border-radius: 2px }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tm-bar { background: var(--fx-ed2) }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-tm-tab.on::after { left: 0; right: 0; height: 3px; border-radius: 0 }
+#fx:is([data-fx-theme="classic-light"], [data-fx-theme="darcula"]) .fx-probs { border-radius: 2px }
+#fx[data-fx-theme="dracula"] {
+    color-scheme: dark;
+    --fx-ed: #282a36; --fx-ed2: #21222c; --fx-gut: #282a36; --fx-ln: #6272a4; --fx-ln-a: #f8f8f2;
+    --fx-sel: #44475a; --fx-act: rgba(68, 71, 90, .45); --fx-guide: rgba(255, 255, 255, .08);
+    --fx-txt: #f8f8f2; --fx-kw: #ff79c6; --fx-str: #f1fa8c; --fx-num: #bd93f9; --fx-com: #6272a4;
+    --fx-def: #50fa7b; --fx-var: #f8f8f2; --fx-var2: #bd93f9; --fx-prop: #8be9fd; --fx-tag: #ff79c6; --fx-attr: #50fa7b; --fx-meta: #ff79c6;
+    --sur: #21222c; --shell: #191a21; --bd: #343746; --bd2: #44475a; --hl: rgba(255, 255, 255, .05);
+    --txtm: #6272a4; --txt: #c5c8d6; --txts: #e4e6f0; --txtb: #f8f8f2;
+    --cyan: #bd93f9; --cyand: rgba(189, 147, 249, .2); --cyandh: rgba(189, 147, 249, .3);
+}
+#fx[data-fx-theme="monokai"] {
+    color-scheme: dark;
+    --fx-ed: #272822; --fx-ed2: #1e1f1c; --fx-gut: #272822; --fx-ln: #75715e; --fx-ln-a: #f8f8f2;
+    --fx-sel: #49483e; --fx-act: #3e3d32; --fx-guide: rgba(255, 255, 255, .08);
+    --fx-txt: #f8f8f2; --fx-kw: #f92672; --fx-str: #e6db74; --fx-num: #ae81ff; --fx-com: #75715e;
+    --fx-def: #a6e22e; --fx-var: #f8f8f2; --fx-var2: #fd971f; --fx-prop: #66d9ef; --fx-tag: #f92672; --fx-attr: #a6e22e; --fx-meta: #f92672;
+    --sur: #1e1f1c; --shell: #191a16; --bd: #3b3c35; --bd2: #49483e; --hl: rgba(255, 255, 255, .05);
+    --txtm: #75715e; --txt: #cfcfc2; --txts: #e6e6dc; --txtb: #f8f8f2;
+    --cyan: #a6e22e; --cyand: rgba(166, 226, 46, .18); --cyandh: rgba(166, 226, 46, .28);
+}
+#fx[data-fx-theme="solarized-light"] {
+    color-scheme: light;
+    --fx-ed: #fdf6e3; --fx-ed2: #eee8d5; --fx-gut: #eee8d5; --fx-ln: #93a1a1; --fx-ln-a: #586e75;
+    --fx-sel: rgba(38, 139, 210, .2); --fx-act: #eee8d5; --fx-guide: rgba(0, 0, 0, .08);
+    --fx-txt: #586e75; --fx-kw: #859900; --fx-str: #2aa198; --fx-num: #d33682; --fx-com: #93a1a1;
+    --fx-def: #268bd2; --fx-var: #657b83; --fx-var2: #b58900; --fx-prop: #268bd2; --fx-tag: #268bd2; --fx-attr: #b58900; --fx-meta: #cb4b16;
+    --sur: #fdf6e3; --shell: #eee8d5; --bd: #e4dcc4; --bd2: #d6ceb5; --hl: rgba(0, 0, 0, .04);
+    --txtm: #93a1a1; --txt: #657b83; --txts: #586e75; --txtb: #073642;
+    --cyan: #268bd2; --cyand: rgba(38, 139, 210, .15); --cyandh: rgba(38, 139, 210, .24);
+}
+/* Dark Purple — an Islands theme (PhpStorm's "Dark Purple") */
+#fx[data-fx-theme="islands-purple"] {
+    color-scheme: dark;
+    --fx-win: #303040;
+    --fx-ed: #1d1d26; --fx-ed2: #1d1d26; --fx-gut: #1d1d26; --fx-ln: #5c5c70; --fx-ln-a: #b4b4c8;
+    --fx-sel: #3b3866; --fx-act: #262633; --fx-guide: rgba(255, 255, 255, .07);
+    --fx-txt: #c9c9d9; --fx-kw: #c792ea; --fx-str: #7fc28a; --fx-num: #f0a35e; --fx-com: #6e6e86;
+    --fx-def: #82aaff; --fx-var: #c9c9d9; --fx-var2: #c792ea; --fx-prop: #9bb0ff; --fx-tag: #f07178; --fx-attr: #ffcb6b; --fx-meta: #8a8aa0;
+    --sur: #2a2a38; --shell: #1d1d26; --bd: #34344a; --bd2: #46465f; --hl: rgba(255, 255, 255, .05);
+    --txtm: #7c7c95; --txt: #b8b8cc; --txts: #d8d8e8; --txtb: #eeeef7;
+    --cyan: #9d7cf5; --cyand: rgba(157, 124, 245, .22); --cyandh: rgba(157, 124, 245, .32);
+}
+/* Matrix — the green-terminal look, tuned for long reading: no neon, no
+   glow, a very dark green-grey background. Green stays the signature
+   (background tint, text, keywords, accent); each kind of token gets its
+   own muted hue so it's easy to tell apart — amber strings, orange numbers,
+   cyan functions, lavender variables, blue properties, coral tags.
+   All ≥ 7.7:1 on the background (comments 4.4:1, deliberately dimmer).
+   Digital rain is a separate setting, off by default (js: matrixRain).   */
+#fx[data-fx-theme="matrix"] {
+    color-scheme: dark;
+    --fx-ed: #0b100c; --fx-ed2: #0f1610; --fx-gut: #0b100c; --fx-ln: #3f5e46; --fx-ln-a: #9fd8a6;
+    --fx-sel: rgba(95, 211, 141, .2); --fx-act: rgba(95, 211, 141, .05); --fx-guide: rgba(120, 200, 130, .08);
+    --fx-txt: #b4d6b8;     /* plain text: pale green */
+    --fx-kw: #5fd38d;      /* keywords: mint green (bold) */
+    --fx-str: #e3bd78;     /* strings: amber */
+    --fx-num: #f0a070;     /* numbers, true/false/null: orange */
+    --fx-com: #62806a;     /* comments: dim green-grey */
+    --fx-def: #62c4e6;     /* function & class names: cyan */
+    --fx-var: #b4d6b8;
+    --fx-var2: #c4a0f0;    /* $variables, fields: lavender */
+    --fx-prop: #8ec2f5;    /* properties, object keys: light blue */
+    --fx-tag: #f2857a;     /* HTML tags: coral */
+    --fx-attr: #d4cf6e;    /* attributes: lime-yellow */
+    --fx-meta: #a3ae82;    /* annotations, <?php, doctype: olive */
+    --sur: #111a12; --shell: #0b100c; --bd: rgba(120, 200, 130, .13); --bd2: rgba(120, 200, 130, .22); --hl: rgba(120, 200, 130, .05);
+    --txtm: #5f8566; --txt: #8fbf96; --txts: #b3dcb9; --txtb: #d6eed8;
+    --cyan: #5fd38d; --cyand: rgba(95, 211, 141, .14); --cyandh: rgba(95, 211, 141, .22);
+    --grn: #5fd38d; --red: #f2857a; --amb: #e3bd78;
+}
+#fx[data-fx-theme="matrix"] .CodeMirror .cm-keyword { font-weight: 600 }
+#fx[data-fx-theme="matrix"] .CodeMirror .cm-comment { font-style: italic }
+#fx[data-fx-theme="matrix"] .CodeMirror .cm-operator { color: #8fbf96 }
+#fx[data-fx-theme="matrix"] .CodeMirror .cm-bracket { color: #8fbf96 }
+/* with the rain on, the code sits on a near-opaque veil so the rain stays in the background */
+#fx[data-fx-theme="matrix"] .fx-view:has(.fx-rain) .CodeMirror,
+#fx[data-fx-theme="matrix"] .fx-view:has(.fx-rain) .CodeMirror-gutters,
+#fx[data-fx-theme="matrix"] .fx-view:has(.fx-rain) .fx-sticky { background: rgba(11, 16, 12, .93) }
+#fx[data-fx-theme="matrix"] .fx-view:has(.fx-rain) .fx-empty { background: rgba(11, 16, 12, .8) }
+.fx-rain { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; opacity: .35 }
+
+/* window colour behind the islands */
+#fx[data-fx-theme="islands-dark"]  { --fx-win: #2b2d30 }
+#fx[data-fx-theme="islands-light"] { --fx-win: #e9eaee }
+
+/* light themes: lighter shadows on floating layers */
+#fx[data-fx-theme$="-light"] .fx-menu, #fx[data-fx-theme$="-light"] .fx-set-box, #fx[data-fx-theme$="-light"] .CodeMirror-hints { box-shadow: inset 0 0 0 1px var(--bd2), 0 12px 32px -12px rgba(0, 0, 0, .25) }
+
+/* ═══ Islands layout (the three Islands themes) ════════════════════════
+   The tree and the editor are separate rounded panels floating on the
+   window colour; the tool strip, navigation bar and status bar sit on the
+   window itself. The open tab is a rounded box in the accent colour.    */
+#fx[data-fx-theme^="islands"] { background: var(--fx-win) }
+#fx[data-fx-theme^="islands"].fx-embedded:not(.fx-max) { background: var(--fx-win); border-color: transparent }
+#fx[data-fx-theme^="islands"] .fx-crumbs,
+#fx[data-fx-theme^="islands"] .fx-status,
+#fx[data-fx-theme^="islands"] .fx-act { background: transparent; border-color: transparent }
+#fx[data-fx-theme^="islands"] .fx-body { gap: 6px; padding: 0 6px 0 0 }
+#fx[data-fx-theme^="islands"] .fx-side,
+#fx[data-fx-theme^="islands"] .fx-main {
+    border: 0;
+    border-radius: 12px;
+    background: var(--fx-ed);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--bd) 70%, transparent);
+    overflow: hidden;
+}
+#fx[data-fx-theme^="islands"] .fx-side-grip { right: -6px; width: 6px }
+#fx[data-fx-theme^="islands"] .fx-side-bar { padding: 10px 8px 6px 16px }
+#fx[data-fx-theme^="islands"] .fx-side-t { font-size: 13px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--txtb) }
+#fx[data-fx-theme^="islands"] .fx-row { height: 27px; border-radius: 7px }
+#fx[data-fx-theme^="islands"] .fx-tabbar { min-height: 36px; padding: 0 4px; background: var(--fx-ed); border-bottom-color: transparent }
+#fx[data-fx-theme^="islands"] .fx-tabs { align-items: center; gap: 4px; padding: 0 4px }
+#fx[data-fx-theme^="islands"] .fx-tab { height: 28px; padding: 0 6px 0 11px; border-radius: 8px; box-shadow: none; background: none }
+#fx[data-fx-theme^="islands"] .fx-tab:hover { background: var(--fx-act) }
+#fx[data-fx-theme^="islands"] .fx-tab.active { color: var(--cyan); background: color-mix(in oklab, var(--cyan) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--cyan) 55%, transparent) }
+#fx[data-fx-theme^="islands"] .fx-tab.active .fx-tab-n { color: var(--cyan) }
+#fx[data-fx-theme^="islands"] .fx-tm { border-top-color: color-mix(in oklab, var(--bd) 70%, transparent) }
+#fx[data-fx-theme^="islands"] .fx-tm-bar { background: var(--fx-ed); border-bottom-color: transparent }
+#fx[data-fx-theme^="islands"] .fx-sticky { border-bottom-color: color-mix(in oklab, var(--bd) 70%, transparent) }
+#fx[data-fx-theme^="islands"] .fx-ab[aria-pressed="true"] { background: color-mix(in oklab, var(--txtb) 12%, transparent) }
+#fx[data-fx-theme^="islands"] .fx-ab[aria-pressed="true"]::before { display: none }
+
 /* ── Phones ── */
 @media (max-width: 760px) {
-    .fx { padding: 8px; border-radius: var(--r-lg) }
-    .fx-body { grid-template-columns: 1fr; grid-template-rows: minmax(120px, 34%) 1fr }
-    .fx-find-btn span, .fx-find-btn kbd, .fx-title > span:last-child { display: none }
-    .fx-find-btn { flex: 0 0 auto; margin-left: auto }
-    .fx-side-foot { display: none }
+    .fx { border-radius: var(--r-lg) }
+    .fx-body { grid-template-columns: 1fr !important; grid-template-rows: minmax(120px, 34%) 1fr }
+    .fx-act, .fx-side-grip { display: none }
+    .fx-title > span:last-child { display: none }
 }
+
+/* ══ Code navigation: hover docs, ⌘-click link, definitions picker (js: attachNav, showHover, openDefs) ══ */
+.fx .CodeMirror .fx-sym-link { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: currentColor; color: var(--fx-def, var(--cyan)) }
+.fx .CodeMirror.fx-linking, .fx .CodeMirror.fx-linking .CodeMirror-lines { cursor: pointer }
+
+.fx-hover {
+    position: absolute;      /* .fx is the containing block */
+    z-index: 28;
+    width: max-content;
+    min-width: 260px;
+    max-width: min(560px, calc(100% - 16px));
+    max-height: min(420px, 60%);
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    background: var(--fx-ed2, var(--sur));
+    color: var(--fx-txt, var(--txt));
+    box-shadow: inset 0 0 0 1px var(--bd2), 0 16px 40px -12px rgba(0, 0, 0, .55);
+    font-size: 12.5px;
+    overflow: hidden;
+}
+.fx-hover[hidden] { display: none }
+.fx-hv-hd { display: flex; align-items: center; gap: 8px; padding: 9px 12px 0 }
+.fx-hv-scope { font: 500 11px var(--fx-ff, 'JetBrains Mono', monospace); color: var(--txtm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.fx-hv-sig {
+    margin: 6px 0 0; padding: 0 12px 9px;
+    font: 500 12px/1.5 var(--fx-ff, 'JetBrains Mono', monospace);
+    color: var(--fx-def, var(--txtb));
+    white-space: pre-wrap; word-break: break-word;
+    border-bottom: 1px solid var(--bd);
+    flex-shrink: 0;
+    max-height: 120px; overflow: auto;
+}
+.fx-hv-doc { padding: 8px 12px 10px; overflow: auto; line-height: 1.55; color: var(--txts) }
+.fx-hv-doc p { margin: 0 0 7px }
+.fx-hv-doc code, .fx-hv-p code { padding: 0 4px; border-radius: 4px; font: 500 11.5px var(--fx-ff, 'JetBrains Mono', monospace); color: var(--fx-var2, var(--txtb)); background: color-mix(in oklab, var(--txt) 8%, transparent) }
+.fx-hv-doc a { color: var(--cyan); word-break: break-all }
+.fx-hv-sec { margin-top: 8px }
+.fx-hv-st { margin-bottom: 3px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--txtm) }
+.fx-hv-p { margin: 2px 0; padding-left: 8px }
+.fx-hv-t { font: 500 11.5px var(--fx-ff, 'JetBrains Mono', monospace); color: var(--fx-kw, var(--cyan)) }
+.fx-hv-dep { color: var(--amb) }
+.fx-hv-chip { display: inline-block; margin: 0 4px 2px 8px; padding: 1px 7px; border-radius: 999px; font-size: 11px; background: color-mix(in oklab, var(--txt) 8%, transparent) }
+.fx-hv-ft { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 6px; border-top: 1px solid var(--bd); background: color-mix(in oklab, var(--txt) 3%, transparent); flex-shrink: 0 }
+.fx-hv-go { display: inline-flex; align-items: center; gap: 5px; min-width: 0; padding: 3px 6px; border-radius: 6px; font-size: 12px; color: var(--cyan); text-decoration: none }
+.fx-hv-go:hover { background: var(--cyand) }
+.fx-hv-go svg { width: 13px !important; height: 13px !important; flex-shrink: 0 }
+.fx-hv-go b { font-weight: 500; color: var(--txtm) }
+.fx-hv-go small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; font-size: 10.5px; color: var(--txtm) }
+.fx-hv-more { padding: 3px 7px; border-radius: 6px; font-size: 11.5px; color: var(--txts) }
+.fx-hv-more:hover { color: var(--txtb); background: var(--fx-act, var(--hl)) }
+.fx-hv-k { margin-left: auto; padding-right: 4px; font-size: 10.5px; color: var(--txtm); white-space: nowrap }
+
+/* kind badge (hover card + picker) */
+.fx-kind {
+    flex-shrink: 0;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font: 600 10px/1.5 var(--fx-ff, 'JetBrains Mono', monospace);
+    text-transform: lowercase;
+    color: var(--cyan);
+    background: color-mix(in oklab, var(--cyan) 14%, transparent);
+}
+.fx-kind:is(.k-function, .k-method) { color: #c792ea; background: color-mix(in oklab, #c792ea 15%, transparent) }
+.fx-kind:is(.k-class, .k-interface, .k-trait, .k-enum, .k-struct, .k-type, .k-module) { color: #e5a84b; background: color-mix(in oklab, #e5a84b 15%, transparent) }
+.fx-kind:is(.k-const, .k-var) { color: #6fbf73; background: color-mix(in oklab, #6fbf73 15%, transparent) }
+.fx-kind.k-hook { color: #f07178; background: color-mix(in oklab, #f07178 15%, transparent) }
+.fx-kind:is(.k-cssvar, .k-selector, .k-mixin, .k-keyframes) { color: #4fb3e8; background: color-mix(in oklab, #4fb3e8 15%, transparent) }
+
+/* picker: several definitions / Go to symbol */
+.fx-defs-box { width: min(860px, calc(100% - 32px)) }
+.fx-defs-h { padding: 8px 16px; font-size: 12px; color: var(--txtm); border-bottom: 1px solid var(--bd) }
+.fx-defs-h:empty { display: none }
+.fx-defs-h b { color: var(--txtb) }
+.fx-defs-h code { font: 600 12px var(--fx-ff, 'JetBrains Mono', monospace); color: var(--txtb) }
+.fx-defs-busy { margin-left: 6px; color: var(--amb) }
+.fx-defs .fx-find-res { max-height: 56vh }
+.fx-df { align-items: flex-start; gap: 10px }
+.fx-df .fx-kind { margin-top: 2px; min-width: 62px; text-align: center }
+.fx-df-m { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px }
+.fx-df-n { font: 600 12.5px var(--fx-ff, 'JetBrains Mono', monospace); color: var(--txtb); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.fx-df-n i { margin-left: 8px; font-style: normal; font-weight: 400; font-size: 11px; color: var(--txtm) }
+.fx-df-s { font: 400 11.5px var(--fx-ff, 'JetBrains Mono', monospace); color: var(--txtm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.fx-df-loc { flex: 0 1 300px; min-width: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 6px; align-items: center; font-size: 12px; color: var(--txts) }
+.fx-df-loc svg { width: 14px !important; height: 14px !important }
+.fx-df-loc span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.fx-df-loc b { font-weight: 500; color: var(--cyan) }
+.fx-df-loc small { grid-column: 2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; font-size: 10.5px; color: var(--txtm) }
+@media (max-width: 760px) { .fx-df { flex-wrap: wrap } .fx-df-loc { flex-basis: 100% } }
+
+.fx-st-idx { color: var(--amb) }
+.fx-st.warn { color: var(--amb) }
+
+/* ══ Navigation bar dropdown: a folder's contents / the file's outline (js: crumbDir, crumbOutline) ══ */
+.fx-crumb.on { color: var(--txtb); background: var(--fx-act, var(--hl)) }
+.fx-cpop {
+    position: absolute;      /* .fx is the containing block */
+    z-index: 29;
+    min-width: 240px;
+    max-width: min(440px, calc(100% - 16px));
+    display: flex;
+    flex-direction: column;
+    max-height: min(480px, 70%);
+    padding: 5px;
+    border-radius: 10px;
+    background: var(--fx-ed2, var(--sur));
+    box-shadow: inset 0 0 0 1px var(--bd2), 0 16px 40px -12px rgba(0, 0, 0, .55);
+    font-size: 13px;
+}
+.fx-cpop[hidden] { display: none }
+.fx-cpop-load .fx-skel-row { height: 28px }
+.fx-cpop-hd { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px 4px; margin-bottom: 4px; font-size: 11.5px; font-weight: 600; color: var(--txtm); border-bottom: 1px solid var(--bd) }
+.fx-cpop-hd span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.fx-cpop-hd em { margin-left: auto; padding: 1px 6px; border-radius: 5px; font: 500 11px var(--fx-ff, 'JetBrains Mono', monospace); font-style: normal; color: var(--txtb); background: var(--cyand) }
+.fx-cpop-up { display: grid; place-items: center; width: 22px; height: 22px; margin-left: -4px; border-radius: 5px; color: var(--txts) }
+.fx-cpop-up:hover { color: var(--txtb); background: var(--fx-act, var(--hl)) }
+.fx-cpop-up svg { width: 13px; height: 13px }
+.fx-cpop-list { overflow-y: auto; min-height: 0 }
+.fx-cpop-r {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 28px;
+    padding: 0 10px 0 calc(9px + var(--d, 0) * 14px);
+    border-radius: 6px;
+    color: var(--txts);
+    white-space: nowrap;
+    cursor: pointer;
+}
+.fx-cpop-r > .fx-cpop-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.fx-cpop-r > .fx-ext { min-width: 26px; text-align: left }   /* same width for JS / JSX / JSON, so names line up */
+.fx-cpop-r > svg.fx-ic { margin-right: 11px }   /* folder icon takes the same 26px, so folder and file names line up */
+.fx-cpop-r svg:first-child, .fx-cpop-r .fx-ic { width: 15px !important; height: 15px !important; flex-shrink: 0 }
+.fx-cpop-r.on { color: var(--txtb); background: var(--cyand) }
+.fx-cpop-r.cur > .fx-cpop-n { color: var(--cyan); font-weight: 600 }
+.fx-cpop-r.dep .fx-ic, .fx-cpop-r.dep > .fx-cpop-n { color: color-mix(in oklab, var(--amb) 72%, var(--txt)) }
+.fx-cpop-in { width: 11px !important; height: 11px !important; color: var(--txtm); flex-shrink: 0 }
+.fx-cpop-r small { font: 400 11px var(--fx-ff, 'JetBrains Mono', monospace); color: var(--txtm) }
+.fx-cpop-r .fx-sym { flex-shrink: 0 }

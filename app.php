@@ -38,6 +38,8 @@ require_once APP_DIR . '/includes/SiteArchive.inc.php';
 require_once APP_DIR . '/includes/SiteMeta.inc.php';
 require_once APP_DIR . '/includes/FileManager.inc.php';
 require_once APP_DIR . '/includes/Tunnel.inc.php';
+require_once APP_DIR . '/includes/TermJob.inc.php';
+require_once APP_DIR . '/includes/SymbolIndex.inc.php';
 
 /** @var Platform $platform */
 $platform = IS_WINDOWS ? new WindowsPlatform() : new MacosPlatform();

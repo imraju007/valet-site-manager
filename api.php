@@ -57,7 +57,8 @@ if (str_starts_with($action, 'fm_')) {
     $get = static fn(string $k): string => is_scalar($_GET[$k] ?? null) ? (string)$_GET[$k] : '';
     $raw = static fn(string $k): string => is_scalar($body[$k] ?? null) ? (string)$body[$k] : '';
 
-    $reads = ['fm_info', 'fm_list', 'fm_read', 'fm_raw', 'fm_download', 'fm_find'];
+    // fm_index only writes the code index cache (Storage/), never the site
+    $reads = ['fm_info', 'fm_list', 'fm_read', 'fm_raw', 'fm_download', 'fm_find', 'fm_grep', 'fm_index', 'fm_sym', 'fm_sym_search'];
     if (!$isPost && !in_array($action, $reads, true)) fail('POST required', 405);
 
     try {
@@ -66,10 +67,30 @@ if (str_starts_with($action, 'fm_')) {
             case 'fm_list':     ok($fm->listDir($get('path')));
             case 'fm_read':     ok($fm->read($get('path')));
             case 'fm_find':     ok($fm->find($get('q')));
+            case 'fm_grep':     ok($fm->grep($get('q'), $get('case') === '1', $get('word') === '1', $get('regex') === '1', $get('include')));
             case 'fm_raw':      $fm->sendRaw($get('path'));
             case 'fm_download': $fm->sendDownload($get('path'));
 
-            case 'fm_save':     ok($fm->save($raw('path'), $raw('content'), $raw('hash'), !empty($body['force']), $platform));
+            // Code navigation (⌘-click, hover docs, Go to symbol) — SymbolIndex
+            case 'fm_index':
+            case 'fm_sym':
+            case 'fm_sym_search':
+                try {
+                    $ix = new SymbolIndex($sitePath, $site);
+                    if ($action === 'fm_index') ok($ix->refresh(4.0, $get('force') === '1'));
+                    if ($action === 'fm_sym_search') ok(['items' => $ix->search($get('q'))]);
+                    ok(['items' => $ix->lookup($get('name'), $get('kind') ?: 'code', $get('pref'), FileManager::rel($get('from')))]);
+                } catch (PDOException $e) {
+                    fail('Code index error: ' . $e->getMessage());
+                }
+
+            case 'fm_save':
+                $saved = $fm->save($raw('path'), $raw('content'), $raw('hash'), !empty($body['force']), $platform);
+                if (empty($saved['conflict'])) {
+                    try { (new SymbolIndex($sitePath, $site))->updateFile($raw('path')); } catch (Throwable) {}   // keep navigation current
+                }
+                ok($saved);
+            case 'fm_lint':     ok(['error' => $fm->lint($raw('content'), $platform)]);
             case 'fm_create':   ok($fm->create($raw('dir'), $raw('name'), ($body['type'] ?? '') === 'folder'));
             case 'fm_move':     ok($fm->move($raw('from'), $raw('to')));
             case 'fm_copy':     ok($fm->copy($raw('from'), $raw('dir')));
@@ -122,6 +143,32 @@ switch ($action) {
         if ($cmd === '' || strlen($cmd) > 2000) fail('Invalid command');
         [$output, $code] = $platform->exec($cmd, $path);
         ok(['output' => $output, 'exit_code' => $code]);
+    }
+
+    // ── Editor terminal: background jobs with live output (TermJob) ───────
+    case 'term_start':
+    case 'term_poll':
+    case 'term_stop':
+    case 'term_cd':
+    case 'term_list': {
+        $isGet = in_array($action, ['term_poll', 'term_list'], true);
+        if (!$isGet && $_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $in   = $isGet ? $_GET : $body;
+        $site = is_scalar($in['site'] ?? null) ? (string)$in['site'] : '';
+        $path = SiteScanner::sitePath($site, $root);
+        if (!$path) fail('Invalid site', 404);
+        $s = static fn(string $k): string => is_scalar($in[$k] ?? null) ? (string)$in[$k] : '';
+        try {
+            switch ($action) {
+                case 'term_start': ok(['job' => TermJob::start($site, $path, $s('cwd'), $s('cmd'))]);
+                case 'term_poll':  ok(TermJob::poll($site, $s('id'), (int)$s('offset')));
+                case 'term_stop':  TermJob::stop($site, $s('id')); ok();
+                case 'term_cd':    ok(['cwd' => TermJob::cd($path, $s('cwd'), $s('to'))]);
+                case 'term_list':  ok(['jobs' => TermJob::running($site), 'supported' => TermJob::supported()] + TermJob::who());
+            }
+        } catch (TermJobError $e) {
+            fail($e->getMessage());
+        }
     }
 
     // ── Open URL in browser ───────────────────────────────────────────────

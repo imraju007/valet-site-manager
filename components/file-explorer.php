@@ -11,17 +11,29 @@
       <select class="fx-site" id="fx-site"></select>
       <svg class="fx-site-chev"><use href="#i-chevd"/></svg>
     </label>
-    <button class="fx-find-btn" id="fx-find-open" title="Find a file by name">
-      <svg><use href="#i-search"/></svg><span>Go to file…</span><kbd class="fx-kbd" data-mac="⌘P" data-pc="Ctrl+P">⌘P</kbd>
-    </button>
     <div class="fx-hdr-r">
-      <button class="fx-ibtn" id="fx-term" title="Open the terminal for this site"><svg><use href="#i-terminal"/></svg></button>
       <button class="fx-close" id="fx-close" title="Close"><svg><use href="#i-x"/></svg></button>
     </div>
   </div>
 
-  <div class="fx-body">
+  <!-- Navigation bar: site › folders › file › function at the cursor -->
+  <div class="fx-crumbs" id="fx-crumbs"></div>
+
+  <div class="fx-body" id="fx-body">
+    <!-- Tool strip (like an IDE's): panels on top, terminal & window at the bottom -->
+    <nav class="fx-act" aria-label="Editor tools">
+      <button class="fx-ab" id="fx-ab-files" data-tip="Files" aria-pressed="true"><svg><use href="#i-folder"/></svg></button>
+      <button class="fx-ab" id="fx-grep-open" data-tip="Search in files"><svg><use href="#i-search"/></svg></button>
+      <button class="fx-ab" id="fx-find-open" data-tip="Go to file"><svg><use href="#i-doc"/></svg></button>
+      <span class="fx-ab-gap"></span>
+      <button class="fx-ab" id="fx-ab-cmds" data-tip="All commands (F1)"><svg><use href="#i-cli"/></svg></button>
+      <button class="fx-ab" id="fx-term" data-tip="Terminal" aria-pressed="false"><svg><use href="#i-terminal"/></svg></button>
+      <button class="fx-ab" id="fx-full" data-tip="Full screen" aria-pressed="false"><svg><use href="#i-expand"/></svg></button>
+      <button class="fx-ab" id="fx-ab-set" data-tip="Editor settings (⌘,)"><svg><use href="#i-gear"/></svg></button>
+    </nav>
+
     <aside class="fx-side">
+      <div class="fx-side-grip" id="fx-side-grip" title="Drag to resize"></div>
       <div class="fx-side-bar">
         <span class="fx-side-t" id="fx-root-name">Explorer</span>
         <button class="fx-ibtn sm" data-fx="new-file"   title="New file"><svg><use href="#i-file-plus"/></svg></button>
@@ -35,9 +47,13 @@
     </aside>
 
     <section class="fx-main">
-      <div class="fx-tabs" id="fx-tabs" role="tablist"></div>
-      <div class="fx-crumbs" id="fx-crumbs"></div>
+      <div class="fx-tabbar">
+        <div class="fx-tabs" id="fx-tabs" role="tablist"></div>
+        <button class="fx-ibtn sm fx-tabs-more" id="fx-tabs-more" title="Tabs and view"><svg><use href="#i-dots"/></svg></button>
+      </div>
       <div class="fx-view" id="fx-view">
+        <!-- problems in this file (PHP syntax, JSON) — click to jump -->
+        <button class="fx-probs" id="fx-probs" hidden></button>
         <div class="fx-empty" id="fx-empty">
           <div class="fx-empty-ic"><svg><use href="#i-doc"/></svg></div>
           <div class="fx-empty-t">Pick a file to edit</div>
@@ -45,14 +61,36 @@
           <div class="fx-empty-keys">
             <span><kbd class="fx-kbd" data-mac="⌘S" data-pc="Ctrl+S">⌘S</kbd> save</span>
             <span><kbd class="fx-kbd" data-mac="⌘F" data-pc="Ctrl+F">⌘F</kbd> find</span>
-            <span><kbd class="fx-kbd" data-mac="⌥⌘F" data-pc="Shift+Ctrl+F">⌥⌘F</kbd> replace</span>
+            <span><kbd class="fx-kbd" data-mac="⌥⌘F" data-pc="Ctrl+H">⌥⌘F</kbd> replace</span>
+            <span><kbd class="fx-kbd" data-mac="⇧⌘F" data-pc="Ctrl+Shift+F">⇧⌘F</kbd> search in files</span>
+            <span><kbd class="fx-kbd">F1</kbd> all commands</span>
             <span><kbd class="fx-kbd">F2</kbd> rename</span>
           </div>
         </div>
       </div>
-      <div class="fx-status" id="fx-status"></div>
+      <!-- Terminal panel (⌃`): background jobs with live output — TermJob -->
+      <div class="fx-tm" id="fx-tm" hidden>
+        <div class="fx-tm-grip" id="fx-tm-grip" title="Drag to resize"></div>
+        <div class="fx-tm-bar">
+          <span class="fx-tm-t">Terminal</span>
+          <div class="fx-tm-tabs" id="fx-tm-tabs" role="tablist"></div>
+          <button class="fx-tm-tb" id="fx-tm-new"  title="New terminal (⌃⇧`)"><svg><use href="#i-plus"/></svg></button>
+          <button class="fx-tm-tb" id="fx-tm-pick" title="Terminals and folders"><svg><use href="#i-chevd"/></svg></button>
+          <span class="fx-tm-sp"></span>
+          <button class="fx-btn red fx-tm-stop" id="fx-tm-stop" type="button" hidden>Stop <span>⌃C</span></button>
+          <button class="fx-tm-tb" id="fx-tm-more" title="Options"><svg><use href="#i-dots"/></svg></button>
+          <button class="fx-tm-tb" id="fx-tm-hide" title="Hide (⌃`) — commands keep running"><svg viewBox="0 0 20 20"><path d="M5 10h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        </div>
+        <div class="fx-tm-outs" id="fx-tm-outs"></div>
+        <!-- the prompt line; moved into the active terminal, after its output -->
+        <div class="fx-tm-in" id="fx-tm-in">
+          <span class="fx-tm-ps" id="fx-tm-ps">%</span>
+          <span class="fx-tm-field"><input class="fx-tm-cmd" id="fx-tm-cmd" type="text" autocomplete="off" spellcheck="false" aria-label="Terminal command"><i class="fx-tm-cur" id="fx-tm-cur"></i></span>
+        </div>
+      </div>
     </section>
   </div>
+  <div class="fx-status" id="fx-status"></div>
 
   <div class="fx-drop" id="fx-drop"><div class="fx-drop-card"><svg><use href="#i-upload"/></svg><span id="fx-drop-t">Drop to upload</span></div></div>
   <div class="fx-menu" id="fx-menu" role="menu"></div>
@@ -62,6 +100,41 @@
       <div class="fx-find-res" id="fx-find-res"></div>
     </div>
   </div>
+  <!-- Search in files (⇧⌘F) -->
+  <div class="fx-find fx-grep" id="fx-grep">
+    <div class="fx-find-box fx-grep-box">
+      <div class="fx-find-in">
+        <svg><use href="#i-search"/></svg>
+        <input id="fx-grep-q" type="text" placeholder="Search the text of every file…" autocomplete="off" spellcheck="false">
+        <button class="fx-gt" data-o="case"  type="button" title="Match case">Aa</button>
+        <button class="fx-gt" data-o="word"  type="button" title="Whole word"><u>ab</u></button>
+        <button class="fx-gt" data-o="regex" type="button" title="Regular expression">.*</button>
+      </div>
+      <div class="fx-grep-inc">
+        <span>Only in</span>
+        <input id="fx-grep-inc" type="text" placeholder="paths containing… e.g. wp-content/themes or .php (empty = everywhere)" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="fx-grep-sum" id="fx-grep-sum"></div>
+      <div class="fx-find-res fx-grep-res" id="fx-grep-res"></div>
+    </div>
+  </div>
+  <!-- Editor commands (F1 / ⇧⌘P) -->
+  <div class="fx-find" id="fx-cmd">
+    <div class="fx-find-box">
+      <div class="fx-find-in"><span class="fx-cmd-gt">›</span><input id="fx-cmd-q" type="text" placeholder="Type a command — e.g. move line, sort, uppercase, zoom" autocomplete="off" spellcheck="false"></div>
+      <div class="fx-find-res" id="fx-cmd-res"></div>
+    </div>
+  </div>
+  <!-- Definitions of a name (⌘-click with several results) and Go to symbol (⌥⌘O) -->
+  <div class="fx-find fx-defs" id="fx-defs">
+    <div class="fx-find-box fx-defs-box">
+      <div class="fx-find-in"><svg><use href="#i-search"/></svg><input id="fx-defs-q" type="text" autocomplete="off" spellcheck="false"></div>
+      <div class="fx-defs-h" id="fx-defs-h"></div>
+      <div class="fx-find-res" id="fx-defs-res"></div>
+    </div>
+  </div>
+  <!-- Editor settings (⚙ / ⌘,) — filled by file-explorer.js -->
+  <div class="fx-set" id="fx-set"></div>
   <div class="fx-dlg" id="fx-dlg"></div>
   <div class="fx-up" id="fx-up"></div>
   <div class="fx-note" id="fx-note"></div>
