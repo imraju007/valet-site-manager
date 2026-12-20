@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Site Manager</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f5f6f8; --fg: #6b7280; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0b0d12; --fg: #8b93a3; } }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg);
+    font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  body { display: grid; place-items: center; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; display: inline-block;
+    margin-right: 8px; animation: p 1s ease-in-out infinite alternate; }
+  @keyframes p { from { opacity: .25 } to { opacity: 1 } }
+</style>
+<div><span class="dot"></span>Starting Site Manager…</div>
+</html>

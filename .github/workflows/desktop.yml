@@ -1,0 +1,71 @@
+# Builds the desktop installers (Tauri, desktop-tauri/) on GitHub's machines:
+#   Windows  → Site-Manager-<version>-win-x64.exe
+#   macOS    → Site-Manager-<version>-mac-arm64.dmg, Site-Manager-<version>-mac-x64.dmg
+#
+# Run it by hand (Actions → Desktop installers → Run workflow): the installers
+# are attached to the run as "installers-…" artifacts.
+# Push a tag like v1.0.1: the installers are also added to that tag's GitHub Release.
+# The <version> in the file names comes from desktop-tauri/src-tauri/tauri.conf.json.
+name: Desktop installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write   # create / update the Release on tag pushes
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows x64,         os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: macOS Apple Silicon, os: macos-latest,   target: aarch64-apple-darwin }
+          - { name: macOS Intel,         os: macos-latest,   target: x86_64-apple-darwin }
+    defaults:
+      run:
+        working-directory: desktop-tauri
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop-tauri/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-tauri/src-tauri -> target
+          key: ${{ matrix.target }}
+
+      - run: npm ci
+
+      # stage.mjs (beforeBuildCommand) copies the PHP app in; collect.mjs renames
+      # the installers into ../installer/{mac,windows}.
+      - run: npx tauri build --target ${{ matrix.target }}
+      - run: node scripts/collect.mjs
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installers-${{ matrix.target }}
+          path: |
+            installer/**/*.dmg
+            installer/**/*.exe
+          if-no-files-found: error
+
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            installer/**/*.dmg
+            installer/**/*.exe

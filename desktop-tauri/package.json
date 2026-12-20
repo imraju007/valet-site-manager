@@ -1,0 +1,19 @@
+{
+  "name": "site-manager-tauri",
+  "productName": "Site Manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Site Manager desktop app — Tauri shell (system web view, no bundled Chromium)",
+  "scripts": {
+    "dev": "tauri dev",
+    "stage": "node scripts/stage.mjs",
+    "icon": "tauri icon ../desktop/build/icon.png",
+    "dist:mac": "tauri build --target aarch64-apple-darwin && tauri build --target x86_64-apple-darwin && node scripts/collect.mjs",
+    "dist:mac-arm64": "tauri build --target aarch64-apple-darwin && node scripts/collect.mjs",
+    "dist:win": "tauri build --target x86_64-pc-windows-msvc && node scripts/collect.mjs",
+    "collect": "node scripts/collect.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}
