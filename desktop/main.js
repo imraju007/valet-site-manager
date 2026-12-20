@@ -31,6 +31,7 @@ let baseUrl = '';
 let port = 0;
 let quitting = false;
 let restarting = false;
+let lastCrash = 0;                     // when PHP last stopped by itself (auto-restart once per 30 s)
 
 // ── paths ────────────────────────────────────────────────────────────────
 
@@ -122,6 +123,7 @@ function startPhp(port) {
     '-d', 'log_errors=0',
     '-d', 'memory_limit=1G',
     '-d', 'max_execution_time=0',
+    '-d', 'hard_timeout=0',       // never kill the server when a stray time-limit timer fires
     '-d', 'upload_max_filesize=2G',
     '-d', 'post_max_size=2G',
     '-d', `session.save_path=${path.join(storageDir, 'sessions')}`,
@@ -152,9 +154,17 @@ function startPhp(port) {
   php.stdout.on('data', keep);
   php.stderr.on('data', keep);
   php.on('error', err => { keep(String(err)); fatal(`Could not start PHP (${bin}).`, err.message); });
-  php.on('exit', code => {
+  const proc = php;
+  proc.on('exit', code => {
+    if (php !== proc) return;            // stopped on purpose (stopPhp already cleared it)
     php = null;
-    if (!quitting && !restarting) fatal('The built-in PHP server stopped.', `Exit code ${code}\n\n${phpLog.slice(-25).join('\n')}`);
+    if (quitting || restarting) return;
+    // End any workers left behind (they still hold the port).
+    if (!IS_WIN) try { process.kill(-proc.pid, 'SIGKILL'); } catch {}
+    // A one-off crash: restart quietly. A second one within 30 s: give up and show it.
+    const now = Date.now();
+    if (now - lastCrash > 30000) { lastCrash = now; keep(`PHP stopped (exit code ${code}); restarting`); restartPhp(); return; }
+    fatal('The built-in PHP server stopped.', `Exit code ${code}\n\n${phpLog.slice(-25).join('\n')}`);
   });
 }
 

@@ -47,6 +47,9 @@ if ($uri === '/phpmyadmin' || str_starts_with($uri, '/phpmyadmin/')) {
         $_SERVER['SCRIPT_FILENAME'] = $file;
         $_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = '/phpmyadmin' . $rel;
         $_SERVER['DOCUMENT_ROOT'] = $dir;
+        // PHP's built-in server sets PATH_INFO to the whole path here; phpMyAdmin strips it from
+        // PHP_SELF and then thinks it lives at / (wrong cookie path, redirects into the dashboard).
+        unset($_SERVER['PATH_INFO'], $_SERVER['ORIG_PATH_INFO']);
         chdir(dirname($file));
         require $file;
         return true;

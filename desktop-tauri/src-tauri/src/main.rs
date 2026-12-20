@@ -59,6 +59,7 @@ struct Shell {
     log: Mutex<VecDeque<String>>,
     quitting: AtomicBool,
     restarting: AtomicBool,
+    last_crash: Mutex<Option<Instant>>, // PHP stopped by itself: restart once per 30 s
     zoom: Mutex<f64>,
     windows: Mutex<u32>,
 }
@@ -182,7 +183,7 @@ fn start_php(app: &AppHandle, sh: &S) -> Result<(), String> {
     let port = sh.port.load(Ordering::SeqCst);
     let mut cmd = Command::new(&bin);
     cmd.args(["-d", "display_errors=stderr", "-d", "log_errors=0", "-d", "memory_limit=1G",
-              "-d", "max_execution_time=0", "-d", "upload_max_filesize=2G", "-d", "post_max_size=2G"])
+              "-d", "max_execution_time=0", "-d", "hard_timeout=0", "-d", "upload_max_filesize=2G", "-d", "post_max_size=2G"])
         .arg("-d").arg(format!("session.save_path={}", sessions.display()))
         .args(["-d", "variables_order=EGPCS"])
         .arg("-S").arg(format!("127.0.0.1:{port}"))
@@ -237,8 +238,23 @@ fn start_php(app: &AppHandle, sh: &S) -> Result<(), String> {
         };
         { let (m, c) = &*done; *m.lock().unwrap() = true; c.notify_all(); }
         if current && !sh2.quitting.load(Ordering::SeqCst) && !sh2.restarting.load(Ordering::SeqCst) {
+            // End any workers left behind (they still hold the port).
+            #[cfg(unix)]
+            unsafe { libc::kill(-(pid as i32), libc::SIGKILL); }
             let code = status.map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
-            fatal(&app2, &sh2, "The built-in PHP server stopped.", &format!("{code}\n\n{}", sh2.log_tail(25)));
+            // A one-off crash: restart quietly. A second one within 30 s: give up and show it.
+            let again = {
+                let mut last = sh2.last_crash.lock().unwrap();
+                let again = last.is_some_and(|t| t.elapsed() < Duration::from_secs(30));
+                *last = Some(Instant::now());
+                again
+            };
+            if again {
+                fatal(&app2, &sh2, "The built-in PHP server stopped.", &format!("{code}\n\n{}", sh2.log_tail(25)));
+            } else {
+                sh2.keep_log(format!("PHP stopped ({code}); restarting"));
+                restart_php(app2, sh2);
+            }
         }
     });
     Ok(())
@@ -538,7 +554,7 @@ fn main() {
             let sh: S = Arc::new(Shell {
                 app_dir, state_file: data_dir.join("desktop.json"), storage_dir,
                 port: AtomicU16::new(0), php: Mutex::new(None), log: Mutex::new(VecDeque::new()),
-                quitting: AtomicBool::new(false), restarting: AtomicBool::new(false),
+                quitting: AtomicBool::new(false), restarting: AtomicBool::new(false), last_crash: Mutex::new(None),
                 zoom: Mutex::new(1.0), windows: Mutex::new(0),
             });
             app.manage(sh.clone());
