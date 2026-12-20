@@ -206,7 +206,7 @@
   });
 
   /** Poll a background job until it writes its exit code. */
-  async function waitJob(job, title) {
+  async function waitJob(job, title, q) {
     let misses = 0;
     for (;;) {
       await sleep(1200);
@@ -219,6 +219,10 @@
       }
       misses = 0;
       setLog(title, r.log);
+      // Windows: Herd is installed and its own first-run window is open.
+      if (q && q.state === 'run' && !r.done && r.log.includes('Finish the first-run window')) {
+        q.state = 'user'; renderQueue();
+      }
       if (r.done) return r;
     }
   }
@@ -242,7 +246,7 @@
       return true;
     }
 
-    const res = await waitJob(r.job, q.label);
+    const res = await waitJob(r.job, q.label, q);
     await detect();
     if (res.exit_code === 0 && status(q.id).installed) { q.state = 'ok'; renderQueue(); return true; }
     q.state = 'fail';

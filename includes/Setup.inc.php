@@ -177,39 +177,124 @@ final class Setup
         }
 
         if (IS_WINDOWS) {
-            $winget = static fn(string $pkg): string =>
-                'winget install --id ' . $pkg . ' -e --silent --accept-package-agreements --accept-source-agreements';
+            // Each step is one PowerShell script: no `&&` chains (Windows
+            // PowerShell 5.1 has no `&&`, and in cmd a Herd shim like herd.bat
+            // run without `call` never returns, so the job never finished).
             $pmaDir = SYS_HOME . '\\.phpmyadmin';
             return match ($id) {
-                'herd'       => $winget('BeyondCode.Herd'),
-                'mariadb'    => $winget('MariaDB.Server'),
-                'wpcli'      => self::powershell(
-                    '$bin = "' . self::herdBinDir() . '"; New-Item -ItemType Directory -Force $bin | Out-Null; '
-                    . 'Invoke-WebRequest https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -OutFile "$bin\\wp-cli.phar"; '
-                    . 'Set-Content "$bin\\wp.bat" "@php `"%~dp0wp-cli.phar`" %*" -Encoding ascii; '
-                    . 'Write-Output "WP-CLI installed to $bin"'
-                ),
+                'herd'       => self::powershell(<<<'PS'
+                    Install-Winget 'BeyondCode.Herd'
+                    if (Test-Path "$herdBin\herd.bat") { Write-Output "Herd is ready: $herdBin"; exit 0 }
+
+                    # winget only installs the app; Herd creates its command-line
+                    # tools (herd.bat, php.bat ...) the first time it is opened.
+                    $exe = Find-HerdExe
+                    if ($exe) { Start-Process $exe; Write-Output "Opened Herd: $exe" }
+                    else { Write-Output 'Open Laravel Herd from the Start menu.' }
+                    Write-Output 'Finish the first-run window in Herd (it may ask for administrator access).'
+                    Write-Output 'This step carries on by itself when Herd is ready (up to 15 minutes).'
+                    $until = (Get-Date).AddMinutes(15)
+                    while (-not (Test-Path "$herdBin\herd.bat")) {
+                        if ((Get-Date) -gt $until) { throw "Herd's command-line tools did not appear in $herdBin. Open Herd once, finish its setup, then retry." }
+                        Start-Sleep -Seconds 3
+                    }
+                    Write-Output "Herd is ready: $herdBin"
+                    PS),
+                'mariadb'    => self::powershell("Install-Winget 'MariaDB.Server'"),
+                'cloudflared' => self::powershell("Install-Winget 'Cloudflare.cloudflared'"),
+                'wpcli'      => self::powershell(<<<'PS'
+                    New-Item -ItemType Directory -Force $herdBin | Out-Null
+                    Write-Output 'Downloading WP-CLI...'
+                    Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar' -OutFile "$herdBin\wp-cli.phar"
+                    Set-Content "$herdBin\wp.bat" '@php "%~dp0wp-cli.phar" %*' -Encoding ascii
+                    Write-Output "WP-CLI installed to $herdBin"
+                    PS),
                 'phpmyadmin' => self::powershell(
-                    '$dst = "' . $pmaDir . '"; $zip = "$env:TEMP\\pma.zip"; '
-                    . 'Invoke-WebRequest https://www.phpmyadmin.net/downloads/phpMyAdmin-latest-all-languages.zip -OutFile $zip; '
-                    . '$tmp = "$env:TEMP\\pma-extract"; Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue; '
-                    . 'Expand-Archive $zip $tmp; Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue; '
-                    . 'Move-Item (Get-ChildItem $tmp | Select-Object -First 1).FullName $dst; '
-                    . 'Copy-Item "$dst\\config.sample.inc.php" "$dst\\config.inc.php"; Write-Output "phpMyAdmin extracted to $dst"'
-                ) . ' && php "' . $pmaHelper . '" "' . $pmaDir . '\\config.inc.php"'
-                  . ' && cd /d "' . $pmaDir . '" && herd link phpmyadmin',
-                'cloudflared' => $winget('Cloudflare.cloudflared'),
+                    '$dst = ' . self::psq($pmaDir) . "\n"
+                    . '$helper = ' . self::psq($pmaHelper) . "\n"
+                    . <<<'PS'
+                    $zip = Join-Path $env:TEMP 'pma.zip'
+                    $tmp = Join-Path $env:TEMP 'pma-extract'
+                    Write-Output 'Downloading phpMyAdmin...'
+                    Invoke-WebRequest -UseBasicParsing 'https://www.phpmyadmin.net/downloads/phpMyAdmin-latest-all-languages.zip' -OutFile $zip
+                    Write-Output 'Extracting...'
+                    Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+                    Expand-Archive -Force $zip $tmp
+                    Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
+                    Move-Item (Get-ChildItem $tmp | Select-Object -First 1).FullName $dst
+                    Copy-Item "$dst\config.sample.inc.php" "$dst\config.inc.php"
+                    Remove-Item -Force $zip -ErrorAction SilentlyContinue
+                    Write-Output "phpMyAdmin extracted to $dst"
+                    Invoke-Tool php $helper "$dst\config.inc.php"
+                    Set-Location $dst
+                    Invoke-Tool herd link phpmyadmin
+                    Write-Output 'phpMyAdmin linked: http://phpmyadmin.test'
+                    PS),
                 default      => null,
             };
         }
         return null;
     }
 
-    /** Runs a PowerShell snippet from cmd (written to a file — no quoting games). */
-    private static function powershell(string $ps): string
+    /** PowerShell single-quoted string literal. */
+    private static function psq(string $s): string
     {
+        return "'" . str_replace("'", "''", $s) . "'";
+    }
+
+    /**
+     * Runs a PowerShell script from the job's cmd wrapper (written to a file,
+     * so no quoting games). Every script stops at the first error and gets:
+     *   $herdBin             Herd's tools folder
+     *   Invoke-Tool n args   runs php / herd / wp from Herd (.bat or .exe), fails on a non-zero exit
+     *   Install-Winget id    winget install; "already installed" counts as success
+     *   Find-HerdExe         Herd.exe from the uninstall registry or the usual folders
+     */
+    private static function powershell(string $body): string
+    {
+        $prelude = '$ErrorActionPreference = \'Stop\'' . "\n"
+            . '$ProgressPreference = \'SilentlyContinue\'   # PowerShell 5.1 downloads crawl while drawing a progress bar' . "\n"
+            . '[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12' . "\n"
+            . '$herdBin = ' . self::psq(self::herdBinDir()) . "\n"
+            . <<<'PS'
+            function Invoke-Tool([string]$name) {
+                $exe = $null
+                foreach ($ext in 'bat', 'exe', 'cmd') { $p = Join-Path $herdBin "$name.$ext"; if (Test-Path $p) { $exe = $p; break } }
+                if (-not $exe) { $c = Get-Command $name -ErrorAction SilentlyContinue; if ($c) { $exe = $c.Source } }
+                if (-not $exe) { throw "$name was not found (looked in $herdBin and PATH)" }
+                Write-Output "> $name $($args -join ' ')"
+                & $exe @args
+                if ($LASTEXITCODE -ne 0) { throw "$name exited with code $LASTEXITCODE" }
+            }
+            function Install-Winget([string]$id) {
+                if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+                    throw 'winget was not found. Install "App Installer" from the Microsoft Store, then retry.'
+                }
+                Write-Output "> winget install --id $id"
+                winget install --id $id -e --silent --accept-package-agreements --accept-source-agreements --disable-interactivity
+                # 0x8A15002B: no newer version, 0x8A150061: already installed
+                if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189 -and $LASTEXITCODE -ne -1978335135) {
+                    throw "winget exited with code $LASTEXITCODE"
+                }
+            }
+            function Find-HerdExe {
+                $keys = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                        'HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                        'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*'
+                foreach ($e in (Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'Herd*' })) {
+                    if ($e.InstallLocation) { $p = Join-Path $e.InstallLocation 'Herd.exe'; if (Test-Path $p) { return $p } }
+                    if ($e.DisplayIcon) { $p = ($e.DisplayIcon -split ',')[0].Trim('"'); if ($p -like '*.exe' -and (Test-Path $p)) { return $p } }
+                }
+                foreach ($p in "$env:ProgramFiles\Herd\Herd.exe", "${env:ProgramFiles(x86)}\Herd\Herd.exe", "$env:LOCALAPPDATA\Programs\Herd\Herd.exe") {
+                    if (Test-Path $p) { return $p }
+                }
+                return $null
+            }
+
+            PS;
         $file = self::jobDir() . '\\ps-' . bin2hex(random_bytes(4)) . '.ps1';
-        file_put_contents($file, $ps);
+        // BOM: Windows PowerShell 5.1 reads a file without one as ANSI (breaks non-ASCII user folders)
+        file_put_contents($file, "\xEF\xBB\xBF" . str_replace("\n", "\r\n", $prelude . $body . "\n"));
         return 'powershell -NoProfile -ExecutionPolicy Bypass -File "' . $file . '"';
     }
 
@@ -244,7 +329,9 @@ final class Setup
     {
         $root = self::sitesRoot();
         if (IS_WINDOWS) {
-            return 'cd /d "' . $root . '" && herd park';
+            return self::powershell('Set-Location ' . self::psq($root) . "\n"
+                . "Invoke-Tool herd park\n"
+                . 'Write-Output ' . self::psq('Parked ' . $root));
         }
         $bin = $platform->valetBin();
         return 'cd ' . escapeshellarg($root) . ' && ' . $bin . ' park'
