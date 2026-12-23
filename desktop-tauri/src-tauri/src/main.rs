@@ -96,6 +96,18 @@ impl Shell {
 
 // ── paths ────────────────────────────────────────────────────────────────
 
+/// Windows: drop the `\\?\` prefix Tauri / canonicalize() put on paths. PHP can't open
+/// a script given as `\\?\C:\…` ("Failed opening required …router.php").
+fn plain_path(p: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = p.to_string_lossy();
+        if let Some(rest) = s.strip_prefix(r"\\?\UNC\") { return PathBuf::from(format!(r"\\{rest}")); }
+        if let Some(rest) = s.strip_prefix(r"\\?\") { return PathBuf::from(rest); }
+    }
+    p
+}
+
 fn home() -> PathBuf {
     let v = if cfg!(windows) { std::env::var_os("USERPROFILE") } else { std::env::var_os("HOME") };
     v.map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
@@ -545,10 +557,10 @@ fn main() {
             let handle = app.handle().clone();
             // The PHP app: bundled under Resources/app, or this repo when run with `tauri dev`.
             let bundled = app.path().resource_dir().map(|d| d.join("app")).ok().filter(|d| d.join("app.php").is_file());
-            let app_dir = bundled.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap());
+            let app_dir = plain_path(bundled.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()));
             // Same folder as the Electron build (named after the product, not the bundle id).
-            let data_dir = std::env::var_os("VSM_USER_DATA").map(PathBuf::from)
-                .unwrap_or_else(|| app.path().data_dir().unwrap_or_else(|_| home()).join(TITLE));
+            let data_dir = plain_path(std::env::var_os("VSM_USER_DATA").map(PathBuf::from)
+                .unwrap_or_else(|| app.path().data_dir().unwrap_or_else(|_| home()).join(TITLE)));
             let storage_dir = data_dir.join("Storage");
             std::fs::create_dir_all(&storage_dir)?;
             let sh: S = Arc::new(Shell {
