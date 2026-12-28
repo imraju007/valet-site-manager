@@ -1,5 +1,5 @@
 // After `tauri build`: copy the installers to <repo>/installer/{mac,windows}
-// as Site-Manager-<version>-<os>-<arch>.<ext> (same names as the Electron build).
+// as Site-Manager-<version>-<os>-<arch>.<ext>.
 import { readdirSync, copyFileSync, mkdirSync, existsSync, statSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';

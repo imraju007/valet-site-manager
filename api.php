@@ -171,6 +171,40 @@ switch ($action) {
         }
     }
 
+    // ── Editor status bar: Git branch switcher (GitRepo) ──────────────────
+    case 'git_status':
+    case 'git_switch':
+    case 'git_new':
+    case 'git_fetch':
+    case 'git_log':
+    case 'git_show':
+    case 'git_diff': {
+        $isGet = in_array($action, ['git_status', 'git_log', 'git_show', 'git_diff'], true);
+        if (!$isGet && $_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');
+        $in   = $isGet ? $_GET : $body;
+        $site = is_scalar($in['site'] ?? null) ? (string)$in['site'] : '';
+        $path = SiteScanner::sitePath($site, $root);
+        if (!$path) fail('Invalid site', 404);
+        $s = static fn(string $k): string => is_scalar($in[$k] ?? null) ? (string)$in[$k] : '';
+        try {
+            switch ($action) {
+                case 'git_status': ok(GitRepo::status($path, $s('cwd')));
+                case 'git_switch': ok(['msg' => GitRepo::switchTo($path, $s('repo'), $s('branch'), $s('remote') === '1')]);
+                case 'git_new':    ok(['msg' => GitRepo::create($path, $s('repo'), $s('name'), $s('from'))]);
+                case 'git_fetch':  ok(['msg' => GitRepo::fetch($path, $s('repo'))]);
+                case 'git_log':    ok(GitRepo::log($path, $s('repo'), [
+                    'skip' => (int)$s('skip'), 'limit' => (int)($s('limit') ?: 200), 'q' => $s('q'), 'regex' => $s('regex') === '1',
+                    'case' => $s('case') === '1', 'author' => $s('author'), 'since' => (int)$s('since'), 'path' => $s('path'),
+                    'refs' => json_decode($s('refs') ?: '[]', true) ?: [],
+                ]));
+                case 'git_show':   ok(GitRepo::show($path, $s('repo'), $s('hash')));
+                case 'git_diff':   ok(GitRepo::diff($path, $s('repo'), $s('hash'), $s('path')));
+            }
+        } catch (GitError | TermJobError | FmError $e) {
+            fail($e->getMessage());
+        }
+    }
+
     // ── Open URL in browser ───────────────────────────────────────────────
     case 'open_browser': {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') fail('POST required');

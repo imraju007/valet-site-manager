@@ -1,5 +1,5 @@
 // Copies the PHP app (../..) into stage/app for the bundle — the same files
-// the Electron build ships: entry scripts + assets, components, dist, includes.
+// the app needs: entry scripts + assets, components, dist, includes.
 // Skips assets/preview (README screenshots) and .DS_Store.
 import { cpSync, rmSync, mkdirSync, existsSync } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';

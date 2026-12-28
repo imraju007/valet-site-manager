@@ -28,6 +28,7 @@
       <span class="fx-ab-gap"></span>
       <button class="fx-ab" id="fx-ab-cmds" data-tip="All commands (F1)"><svg><use href="#i-cli"/></svg></button>
       <button class="fx-ab" id="fx-term" data-tip="Terminal" aria-pressed="false"><svg><use href="#i-terminal"/></svg></button>
+      <button class="fx-ab" id="fx-gl-btn" data-tip="Git (⌘9)" aria-pressed="false"><svg><use href="#i-branch"/></svg></button>
       <button class="fx-ab" id="fx-full" data-tip="Full screen" aria-pressed="false"><svg><use href="#i-expand"/></svg></button>
       <button class="fx-ab" id="fx-ab-set" data-tip="Editor settings (⌘,)"><svg><use href="#i-gear"/></svg></button>
     </nav>
@@ -49,6 +50,12 @@
     <section class="fx-main">
       <div class="fx-tabbar">
         <div class="fx-tabs" id="fx-tabs" role="tablist"></div>
+        <!-- Markdown files: Editor / Editor + Preview / Preview -->
+        <div class="fx-mdmodes" id="fx-mdmodes" role="group" aria-label="Markdown view" hidden>
+          <button class="fx-ibtn sm" data-md="editor" title="Editor only" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M3 4h10M3 7h10M3 10h10M3 13h6"/></svg></button>
+          <button class="fx-ibtn sm" data-md="split" title="Editor and preview" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h4.5M2 7h4.5M2 10h4.5M2 13h3"/><rect x="9" y="2.5" width="5.5" height="11" rx="1.2"/></svg></button>
+          <button class="fx-ibtn sm" data-md="preview" title="Preview" aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="m4.5 11 2.5-3 2 2 1.5-1.5 1.5 2.5"/><circle cx="10.5" cy="5.5" r=".9"/></svg></button>
+        </div>
         <button class="fx-ibtn sm fx-tabs-more" id="fx-tabs-more" title="Tabs and view"><svg><use href="#i-dots"/></svg></button>
       </div>
       <div class="fx-view" id="fx-view">
@@ -88,12 +95,50 @@
           <span class="fx-tm-field"><input class="fx-tm-cmd" id="fx-tm-cmd" type="text" autocomplete="off" spellcheck="false" aria-label="Terminal command"><i class="fx-tm-cur" id="fx-tm-cur"></i></span>
         </div>
       </div>
+      <!-- Git tool window (⌘9): branches · commit log with graph · commit details — GitRepo.
+           Same chrome as the terminal panel (fx-tm*); tree rows reuse the file tree's look. -->
+      <div class="fx-tm fx-glw" id="fx-gl" hidden>
+        <div class="fx-tm-grip" id="fx-gl-grip" title="Drag to resize"></div>
+        <div class="fx-tm-bar">
+          <span class="fx-tm-t">Git</span>
+          <div class="fx-tm-tabs" role="tablist"><div class="fx-tm-tab on" role="tab" aria-selected="true"><span>Log</span></div></div>
+          <span class="fx-gl-repo" id="fx-gl-repo"></span>
+          <span class="fx-tm-sp"></span>
+          <button class="fx-tm-tb" id="fx-gl-fetch" title="Fetch from remote"><svg><use href="#i-download"/></svg></button>
+          <button class="fx-tm-tb" id="fx-gl-refresh" title="Refresh"><svg><use href="#i-refresh"/></svg></button>
+          <button class="fx-tm-tb" id="fx-gl-hide" title="Hide (⌘9)"><svg viewBox="0 0 20 20"><path d="M5 10h10" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></button>
+        </div>
+        <div class="fx-gl-body">
+          <div class="fx-gl-pane fx-gl-refs">
+            <div class="fx-gl-search"><svg><use href="#i-search"/></svg><input id="fx-gl-rq" type="text" placeholder="Branch or tag" autocomplete="off" spellcheck="false" aria-label="Search branches and tags"></div>
+            <div class="fx-tree fx-gl-tree" id="fx-gl-tree" role="tree" tabindex="0"></div>
+          </div>
+          <div class="fx-gl-pane fx-gl-log">
+            <!-- column resize: left edge = branches width, right edge = details width (double-click resets) -->
+            <div class="fx-gl-cgrip l" data-col="refs" title="Drag to resize · double-click to reset"></div>
+            <div class="fx-gl-cgrip r" data-col="det" title="Drag to resize · double-click to reset"></div>
+            <div class="fx-gl-tools">
+              <div class="fx-gl-search fx-gl-q"><svg><use href="#i-search"/></svg><input id="fx-gl-q" type="text" placeholder="Text or hash" autocomplete="off" spellcheck="false" aria-label="Search commits by message or hash">
+                <button class="fx-gt" id="fx-gl-cs" type="button" title="Match case">Aa</button><button class="fx-gt" id="fx-gl-rx" type="button" title="Regular expression">.*</button></div>
+              <div class="fx-gl-filters">
+                <button class="fx-gl-f" data-f="branch">Branch</button>
+                <button class="fx-gl-f" data-f="user">User</button>
+                <button class="fx-gl-f" data-f="date">Date</button>
+                <button class="fx-gl-f" data-f="path">Paths</button>
+              </div>
+            </div>
+            <div class="fx-gl-list" id="fx-gl-list" tabindex="0" role="grid" aria-label="Commits"></div>
+          </div>
+          <div class="fx-gl-pane fx-gl-det" id="fx-gl-det"></div>
+        </div>
+      </div>
     </section>
   </div>
   <div class="fx-status" id="fx-status"></div>
 
   <div class="fx-drop" id="fx-drop"><div class="fx-drop-card"><svg><use href="#i-upload"/></svg><span id="fx-drop-t">Drop to upload</span></div></div>
   <div class="fx-menu" id="fx-menu" role="menu"></div>
+  <div class="fx-git" id="fx-git" role="dialog" aria-label="Git branches" hidden></div>
   <div class="fx-find" id="fx-find">
     <div class="fx-find-box">
       <div class="fx-find-in"><svg><use href="#i-search"/></svg><input id="fx-find-q" type="text" placeholder="Type part of a file or folder name — e.g. functions.php or themes/style" autocomplete="off" spellcheck="false"></div>

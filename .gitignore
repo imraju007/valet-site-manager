@@ -10,10 +10,6 @@ desktop.ini
 # Local data — settings (incl. DB/admin passwords), tasks, notes, DB snapshots
 Storage/
 
-# Desktop app (desktop/)
-# dependencies, built .dmg / .exe + unpacked apps
-desktop/node_modules/
-desktop/dist/
 npm-debug.log*
 
 # Tauri desktop app (desktop-tauri/): dependencies, Rust build output, staged PHP app
@@ -22,6 +18,6 @@ desktop-tauri/src-tauri/target/
 desktop-tauri/src-tauri/gen/
 desktop-tauri/stage/
 
-# Built installers (copied here by desktop/scripts/collect.mjs; each > GitHub's 100 MB limit)
+# Built installers (copied here by desktop-tauri/scripts/collect.mjs; each > GitHub's 100 MB limit)
 installer/**/*.dmg
 installer/**/*.exe

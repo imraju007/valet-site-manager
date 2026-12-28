@@ -29,11 +29,62 @@ class SiteScanner
                 $link = $dir . DIRECTORY_SEPARATOR . $name;
                 if (!is_link($link)) continue;
                 $real = realpath($link);
-                if ($real && is_dir($real)) $results[$name] = $real;
+                if ($real && is_dir($real)) $results[$name] = self::projectRoot($real);
             }
             if (!empty($results)) break;
         }
         return $results;
+    }
+
+    /**
+     * Site Manager works on the project root only, never on an inner folder.
+     * A Valet link may point into the project (`valet link` run inside dist/,
+     * build/, public/ …) so Valet serves the build; the editor, terminal, Git,
+     * card path, IDE links and every action still target the project itself.
+     *
+     * Walks up from the link target to the nearest folder that looks like a
+     * project (.git, package.json, composer.json, .idea, .vscode) and keeps
+     * going while the parent is part of the same project; inside a Git repo
+     * its root wins. Never walks past the home folder or Valet's own folders,
+     * and only for folders inside the home folder. A WordPress install is
+     * always its own root (WP-CLI, one-click login and Live URL need it), and
+     * phpMyAdmin is left alone.
+     */
+    private static function projectRoot(string $dir): string
+    {
+        if (is_file($dir . '/wp-config.php') || vsm_is_phpmyadmin($dir)) return $dir;
+        $home = rtrim(SYS_HOME, '/\\');
+        // Only projects inside the home folder (never Homebrew's own Git repo & co.).
+        if (!str_starts_with($dir, $home . DIRECTORY_SEPARATOR)) return $dir;
+        $stop = [$home => true, dirname($home) => true];
+        foreach (array_merge(self::$platform->sitesDirs(), [SITES_ROOT]) as $d) {
+            if ($d !== '' && ($r = realpath($d))) $stop[$r] = true;
+        }
+        $isProject = static function (string $d): bool {
+            foreach (['.git', 'package.json', 'composer.json', '.idea', '.vscode'] as $m) {
+                if (file_exists($d . DIRECTORY_SEPARATOR . $m)) return true;
+            }
+            return false;
+        };
+        // Inside a Git repo (below the stop folders)? Then its root wins.
+        $git = false;
+        for ($cur = $dir; ; $cur = $up) {
+            if (file_exists($cur . DIRECTORY_SEPARATOR . '.git')) { $git = true; break; }
+            $up = dirname($cur);
+            if ($up === $cur || isset($stop[$up])) break;
+        }
+        $best = null;
+        for ($cur = $dir; ; $cur = $up) {
+            if (file_exists($cur . DIRECTORY_SEPARATOR . '.git')) return $cur;
+            if ($isProject($cur)) {
+                $best = $cur;
+            } elseif ($best !== null && !$git) {
+                break;
+            }
+            $up = dirname($cur);
+            if ($up === $cur || isset($stop[$up])) break;
+        }
+        return $best ?? $dir;
     }
 
     /**
@@ -50,18 +101,21 @@ class SiteScanner
         if ($clean === '' || $clean !== $name) return false;
 
         $resolved = false;
+        $linked   = false;
         $path     = $root !== '' ? $root . DIRECTORY_SEPARATOR . $clean : '';
         if ($path !== '' && is_dir($path)) {
             $resolved = realpath($path) ?: false;
         } else {
             foreach (self::valetSites() as $vName => $vPath) {
-                if ($vName === $clean) { $resolved = $vPath; break; }
+                if ($vName === $clean) { $resolved = $vPath; $linked = true; break; }
             }
         }
 
         if ($resolved === false) return false;
         if ($resolved === realpath(APP_DIR)) return false;
-        if (self::detectType($resolved) === null) return false;
+        // A linked site is a real Valet site even when its project root has no
+        // index file of its own (Valet serves an inner folder of it).
+        if (!$linked && self::detectType($resolved) === null) return false;
 
         return $resolved;
     }

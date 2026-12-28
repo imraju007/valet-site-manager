@@ -223,7 +223,7 @@ final class TermJob
      * bun, pnpm … are found), read once a day and cached, plus the app's usual
      * PATH. Colours off — the panel shows plain text.
      */
-    private static function env(): array
+    public static function env(): array
     {
         $env = WpExecutor::env();
         $cache = STORAGE_DIR . '/cache/shell-path.txt';
@@ -252,6 +252,34 @@ final class TermJob
         $env['npm_config_color'] = 'false';
         $env['PYTHONUNBUFFERED'] = '1';          // print live, not when the buffer fills
         $env['CI'] = $env['CI'] ?? '';
+        // git push/pull/fetch: no password prompts (there is no keyboard), and
+        // the user's ssh-agent so passphrase-protected keys work.
+        $env['GIT_TERMINAL_PROMPT'] = '0';
+        if (($sock = self::agentSocket($env['SSH_AUTH_SOCK'] ?? '')) !== '') $env['SSH_AUTH_SOCK'] = $sock;
         return $env;
+    }
+
+    /**
+     * The login session's ssh-agent socket. Valet's PHP-FPM is started by a
+     * root service, so its workers don't inherit SSH_AUTH_SOCK (nor the
+     * keychain): ssh then has no keys and GitHub says "Permission denied
+     * (publickey)". macOS keeps the agent socket in a per-user launchd folder.
+     */
+    public static function agentSocket(string $current = ''): string
+    {
+        if ($current !== '' && @filetype($current) === 'socket') return $current;
+        if (IS_WINDOWS) return '';
+        $uid = function_exists('posix_geteuid') ? posix_geteuid() : -1;
+        // launchd's agent first (macOS keeps keys added with UseKeychain there), then OpenSSH's own
+        foreach (['/private/var/run/com.apple.launchd.*/Listeners', '/private/tmp/com.apple.launchd.*/Listeners', SYS_HOME . '/.ssh/agent/*'] as $pat) {
+            $best = ''; $bestTime = 0;
+            foreach (glob($pat) ?: [] as $s) {
+                if (@filetype($s) !== 'socket' || ($uid >= 0 && @fileowner($s) !== $uid)) continue;
+                $t = (int)@filemtime($s);
+                if ($t >= $bestTime) { $best = $s; $bestTime = $t; }
+            }
+            if ($best !== '') return $best;
+        }
+        return '';
     }
 }

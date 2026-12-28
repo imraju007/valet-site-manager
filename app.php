@@ -20,7 +20,7 @@ define('APP_URL',
 );
 define('APP_DIR',     __DIR__);
 
-// Desktop app (desktop/ — Electron + the system PHP): the app folder is
+// Desktop app (desktop-tauri/ — Tauri + the system PHP): the app folder is
 // read-only inside the installed app, so data lives in the user's app-data
 // folder, passed in VSM_STORAGE_DIR. Under Valet / Herd it stays in Storage/.
 define('IS_DESKTOP',  getenv('VSM_DESKTOP') === '1');
@@ -61,6 +61,7 @@ require_once APP_DIR . '/includes/SiteMeta.inc.php';
 require_once APP_DIR . '/includes/FileManager.inc.php';
 require_once APP_DIR . '/includes/Tunnel.inc.php';
 require_once APP_DIR . '/includes/TermJob.inc.php';
+require_once APP_DIR . '/includes/GitRepo.inc.php';
 require_once APP_DIR . '/includes/SymbolIndex.inc.php';
 
 /** @var Platform $platform */

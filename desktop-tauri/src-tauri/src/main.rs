@@ -1,13 +1,11 @@
 //! Site Manager — desktop shell (Tauri).
 //!
-//! Same job as the Electron shell in ../desktop, but uses the web view the
-//! system already has (WebKit on macOS, WebView2 on Windows) instead of
+//! Uses the web view the system already has (WebKit on macOS, WebView2 on Windows) instead of
 //! shipping Chromium, so the installer is a few MB.
 //!
 //! Starts PHP's built-in server on 127.0.0.1 with the dashboard
 //! (includes/router.php keeps Storage/ and includes/ private) and shows it in
-//! a window. Data lives in the user's app-data folder (shared with the
-//! Electron build):
+//! a window. Data lives in the user's app-data folder:
 //!   macOS    ~/Library/Application Support/Site Manager/Storage
 //!   Windows  %APPDATA%\Site Manager\Storage
 //!
@@ -558,7 +556,7 @@ fn main() {
             // The PHP app: bundled under Resources/app, or this repo when run with `tauri dev`.
             let bundled = app.path().resource_dir().map(|d| d.join("app")).ok().filter(|d| d.join("app.php").is_file());
             let app_dir = plain_path(bundled.unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()));
-            // Same folder as the Electron build (named after the product, not the bundle id).
+            // Named after the product, not the bundle id.
             let data_dir = plain_path(std::env::var_os("VSM_USER_DATA").map(PathBuf::from)
                 .unwrap_or_else(|| app.path().data_dir().unwrap_or_else(|_| home()).join(TITLE)));
             let storage_dir = data_dir.join("Storage");

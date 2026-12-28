@@ -1,7 +1,7 @@
 <?php
 /**
  * Router for PHP's built-in server, used by setup.sh / setup.ps1 before
- * Valet or Herd exists, and by the desktop app (desktop/):
+ * Valet or Herd exists, and by the desktop app (desktop-tauri/):
  *
  *   php -S 127.0.0.1:8090 -t . includes/router.php
  *

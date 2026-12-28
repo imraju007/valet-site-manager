@@ -65,7 +65,7 @@ Runs on **macOS** (Laravel Valet or Herd) and **Windows** (Laravel Herd).
 
 The script makes sure PHP exists, then opens a 4-step wizard (system → applications → install → start) that installs whatever is missing — Valet/Herd, MySQL/MariaDB, WP-CLI, phpMyAdmin, Cloudflare Tunnel (for Live URLs) — and opens the dashboard. Already have Valet or Herd? Just visit the site; the wizard opens on the first visit. Re-run it any time from **Settings → Setup Wizard**.
 
-See **[install.md](install.md)** for full step-by-step instructions for both platforms.
+See **[setup.md](setup.md)** for full step-by-step instructions for both platforms.
 
 **Quick start (macOS):**
 ```bash
@@ -87,7 +87,8 @@ Visit **http://site-manager.test**
 
 **Desktop app (.dmg / .exe):** the same dashboard in its own window, run by the
 PHP Valet / Herd already installed — no `site-manager.test` needed. Valet / Herd and MySQL are still
-required for the sites themselves. Build steps: [desktop/README.md](desktop/README.md).
+required for the sites themselves. The installers are built on GitHub: Actions → *Desktop installers* → Run workflow
+(see [.github/workflows/desktop.yml](.github/workflows/desktop.yml)); pushing a `v*` tag adds them to a Release.
 
 ---
 
@@ -279,7 +280,7 @@ Switch between built-in color presets (Cyber, Emerald, Purple, Amber, Rose) or b
 
 ## Troubleshooting
 
-For platform-specific troubleshooting see [install.md](install.md).
+For platform-specific troubleshooting see [setup.md](setup.md).
 
 **Site not loading at `.test`**
 ```bash

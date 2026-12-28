@@ -27,6 +27,9 @@ const fx = (() => {
     details: localStorage.getItem('fx-details') === '1',   // dates + sizes in the tree
     closed: [],             // recently closed tab paths (Reopen closed tab)
   };
+  // Git chip in the status bar (see GIT BRANCH below)
+  const git = { site: '', where: null, pin: null, info: null, seq: 0, at: 0, timer: 0, busy: false, synced: false };
+  const gitPop = { open: false, q: '' };
 
   // ── Editor settings (⚙ in the tool strip), saved in this browser ──────
   // Font size, wrap and tree details keep their own keys (fx-font, fx-wrap,
@@ -39,7 +42,7 @@ const fx = (() => {
     closeBrackets: true, closeTags: true, autoComplete: true, completeMin: 2, indentNew: 'spaces4',
     liveLint: true, sticky: true, stickyMax: 3, rain: false, hoverDocs: true,
     trimTrailing: false, trimEofBlank: false, finalNewline: false,
-    maxTabs: 15,
+    maxTabs: 15, mdView: 'split',
     hidden: true, recent: true, tintDeps: true,
   };
   const set = (() => {
@@ -512,6 +515,220 @@ const fx = (() => {
     return cmReady;
   }
 
+  // ═════════════════════════════════════════════════════════════════════
+  //  MARKDOWN: Editor / Editor + Preview / Preview (like PhpStorm)
+  //  marked renders, DOMPurify cleans (a file can't run scripts), code
+  //  blocks are coloured with CodeMirror's own modes. Loaded on first use.
+  // ═════════════════════════════════════════════════════════════════════
+  const MD_FILES = [
+    ['https://cdnjs.cloudflare.com/ajax/libs/marked/16.4.1/lib/marked.umd.min.js', 'sha512-bsGF87/mGrdfcip++e9ud2XJ4ZSDQtfIoer4Qv8inHSuiwWqstVOJBTGzHiHKKU0uxza8t5nhJcJ6ytVzILw8g=='],
+    ['https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.3.0/purify.min.js', 'sha512-jUcgkWN1Bhyjb4BsaJ+dH+aNMcuHnRnYVfvDI2ATmZmHNSxExPL9Lb1sDa6ReMbYStFUQBTo385m1KMSti0VxA=='],
+    [CM + 'addon/runmode/runmode.min.js', 'sha512-WPiU5VC368dWaQt8Xo/TShsBFFVAxT0gopek89rgm57bGlTFzySF5w2NACB9fgFafj6Um3IFbDWH7lE0+5r4SA=='],
+  ];
+  let mdReady = null;
+  function loadMD() {
+    if (mdReady) return mdReady;
+    const one = ([src, sri]) => new Promise((res, rej) => {
+      const el = document.createElement('script');
+      Object.assign(el, { src, integrity: sri, crossOrigin: 'anonymous', referrerPolicy: 'no-referrer', async: false, onload: res, onerror: () => rej(new Error(src)) });
+      document.head.appendChild(el);
+    });
+    mdReady = (async () => {
+      try {
+        await one(MD_FILES[0]); await one(MD_FILES[1]);
+        if (window.CodeMirror) await one(MD_FILES[2]).catch(() => {});
+        return !!(window.marked && window.DOMPurify);
+      } catch { mdReady = null; return false; }
+    })();
+    return mdReady;
+  }
+
+  const isMd = p => /^(md|markdown|mdown|mkd)$/.test(ext(p));
+  const MD_MODES = ['editor', 'split', 'preview'];
+  // the view each file was last left in (per site + path), else the setting
+  const mdViews = (() => { try { return JSON.parse(localStorage.getItem('fx-md-view')) || {}; } catch { return {}; } })();
+  const mdModeOf = p => MD_MODES.includes(mdViews[`${st.site}:${p}`]) ? mdViews[`${st.site}:${p}`] : (MD_MODES.includes(set.mdView) ? set.mdView : 'split');
+  function rememberMdMode(p, mode) {
+    const k = `${st.site}:${p}`;
+    delete mdViews[k];
+    mdViews[k] = mode;
+    const keys = Object.keys(mdViews);
+    keys.slice(0, Math.max(0, keys.length - 300)).forEach(x => delete mdViews[x]);
+    try { localStorage.setItem('fx-md-view', JSON.stringify(mdViews)); } catch {}
+  }
+
+  /** a/b/../c → a/c ; "/x" = from the site root ; null when it leaves the site */
+  function resolvePath(dir, rel) {
+    const parts = rel.startsWith('/') ? [] : (dir ? dir.split('/') : []);
+    for (const seg of rel.split('/')) {
+      if (!seg || seg === '.') continue;
+      if (seg === '..') { if (!parts.length) return null; parts.pop(); } else parts.push(seg);
+    }
+    return parts.join('/');
+  }
+  const isRelUrl = s => !!s && !/^([a-z][\w+.-]*:|\/\/|#)/i.test(s);
+  const mdSlug = s => s.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, '').replace(/\s/g, '-');
+  // fence language → CodeMirror mode ("php" fences usually have no <?php)
+  const fenceMode = l => {
+    l = (l || '').toLowerCase();
+    if (!l) return null;
+    if (l === 'php') return 'text/x-php';
+    const alias = { bash: 'sh', shell: 'sh', zsh: 'sh', console: 'sh', javascript: 'js', typescript: 'ts', yml: 'yaml', html: 'html', markdown: 'md', scss: 'scss', less: 'less' };
+    return (LANG[alias[l] || l] || [null])[0];
+  };
+
+  function setupMd(tab, text) {
+    tab.pane.classList.add('fx-md');
+    tab.pane.innerHTML = '<div class="fx-md-ed"></div><div class="fx-md-pv" tabindex="0"><article class="fx-md-doc"></article></div>';
+    const edEl = tab.pane.querySelector('.fx-md-ed');
+    const pv = tab.pane.querySelector('.fx-md-pv');
+    tab.ed = makeEditor(edEl, tab, text);
+    tab.md = { mode: mdModeOf(tab.path), pv, doc: pv.firstChild, stale: true, timer: 0, sync: 0 };
+    // in Preview, keys go to the preview, not the hidden editor
+    const edFocus = tab.ed.focus;
+    tab.ed.focus = () => tab.md.mode === 'preview' ? pv.focus({ preventScroll: true }) : edFocus();
+
+    const later = () => { clearTimeout(tab.md.timer); tab.md.timer = setTimeout(() => mdRender(tab), 180); };
+    const cm = tab.ed.cm;
+    if (cm) cm.on('changes', later); else edEl.querySelector('textarea')?.addEventListener('input', later);
+
+    // Split: scroll together (by position in the file)
+    const frac = el => el.scrollHeight > el.clientHeight ? el.scrollTop / (el.scrollHeight - el.clientHeight) : 0;
+    const to = (el, f) => { el.scrollTop = f * (el.scrollHeight - el.clientHeight); };
+    if (cm) {
+      cm.on('scroll', () => {
+        if (tab.md.mode !== 'split' || tab.md.sync === 2) return;
+        tab.md.sync = 1; to(pv, frac(cm.getScrollerElement()));
+        requestAnimationFrame(() => { if (tab.md.sync === 1) tab.md.sync = 0; });
+      });
+      pv.addEventListener('scroll', () => {
+        if (tab.md.mode !== 'split' || tab.md.sync === 1) return;
+        tab.md.sync = 2; const s = cm.getScrollInfo(); cm.scrollTo(null, frac(pv) * (s.height - s.clientHeight));
+        requestAnimationFrame(() => { if (tab.md.sync === 2) tab.md.sync = 0; });
+      });
+    }
+
+    pv.addEventListener('click', e => {
+      const cp = e.target.closest('.fx-md-copy');
+      if (cp) {
+        const code = cp.closest('.fx-md-code').querySelector('pre').textContent.replace(/\n$/, '');
+        copyToClipboard(code).then(ok => {
+          if (!ok) { toast('Could not copy', 'err'); return; }
+          cp.classList.add('done');
+          cp.innerHTML = '<svg><use href="#i-check"/></svg>';
+          clearTimeout(cp._t);
+          cp._t = setTimeout(() => { cp.classList.remove('done'); cp.innerHTML = '<svg><use href="#i-copy"/></svg>'; }, 1500);
+        });
+        return;
+      }
+      const a = e.target.closest('a[href]');
+      if (!a) return;
+      e.preventDefault();
+      const h = a.getAttribute('href');
+      if (h.startsWith('#')) { mdScrollTo(tab, h.slice(1)); return; }
+      if (/^(https?:|mailto:)/i.test(h)) { window.open(h, '_blank', 'noopener'); return; }
+      if (!isRelUrl(h)) return;
+      const [p, hash] = h.split('#');
+      let target = null;
+      try { target = resolvePath(parent(tab.path), decodeURIComponent(p.split('?')[0])); } catch {}
+      if (target == null) { toast('That link points outside the site', 'err'); return; }
+      if (!target) return;
+      openFile(target).then(t => { if (hash && t?.md) { t.md.anchor = hash; mdRender(t); } });
+    });
+    setMdMode(tab, tab.md.mode, false);
+  }
+
+  function mdScrollTo(tab, hash) {
+    let h = hash;
+    try { h = decodeURIComponent(hash); } catch {}
+    const el = tab.md.doc.querySelector(`#${CSS.escape('md-' + h)}`) || tab.md.doc.querySelector(`#${CSS.escape('md-' + mdSlug(h))}`);
+    if (el) tab.md.pv.scrollTop = el.offsetTop - 12;
+  }
+
+  function setMdMode(tab, mode, remember = true) {
+    if (!tab?.md || !MD_MODES.includes(mode)) return;
+    tab.md.mode = mode;
+    tab.pane.dataset.md = mode;
+    if (remember) rememberMdMode(tab.path, mode);
+    if (mode !== 'editor' && tab.md.stale) mdRender(tab);
+    tab.ed.refresh();
+    if (st.active === tab) { renderMdModes(); tab.ed.focus(); }
+  }
+
+  async function mdRender(tab) {
+    const md = tab.md;
+    if (!md) return;
+    if (md.mode === 'editor') { md.stale = true; return; }
+    if (!md.doc.childElementCount) md.doc.innerHTML = '<div class="fx-md-note">Loading the preview…</div>';
+    const ok = await loadMD();
+    if (!st.tabs.includes(tab)) return;
+    if (!ok) {
+      md.doc.innerHTML = '<div class="fx-md-note">The preview couldn’t load. It is downloaded the first time you use it, so it needs the internet once. The editor still works.</div>';
+      md.stale = true;
+      return;
+    }
+    let src = tab.ed.get();
+    // YAML front matter → a small code block instead of a stray rule + text
+    const fm = src.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    if (fm) src = '```yaml\n' + fm[1] + '\n```\n\n' + src.slice(fm[0].length);
+    const html = window.DOMPurify.sanitize(window.marked.parse(src, { gfm: true, async: false }));
+    const keep = md.pv.scrollTop;
+    md.doc.innerHTML = html;
+
+    const dir = parent(tab.path);
+    const seen = {};
+    md.doc.querySelectorAll('h1,h2,h3,h4,h5,h6').forEach(h => {
+      const s = mdSlug(h.textContent);
+      const n = seen[s] = (seen[s] ?? -1) + 1;
+      h.id = 'md-' + (n ? `${s}-${n}` : s);
+    });
+    md.doc.querySelectorAll('img[src]').forEach(img => {
+      const s = img.getAttribute('src');
+      img.loading = 'lazy';
+      if (!isRelUrl(s)) return;
+      let p = null;
+      try { p = resolvePath(dir, decodeURIComponent(s.split(/[?#]/)[0])); } catch {}
+      if (p) img.src = rawUrl(p); else img.removeAttribute('src');
+    });
+    md.doc.querySelectorAll('a[href]').forEach(a => { a.title = a.getAttribute('href'); });
+    md.doc.querySelectorAll('input[type=checkbox]').forEach(i => { i.disabled = true; });
+    if (window.CodeMirror?.runMode) {
+      md.doc.querySelectorAll('pre > code').forEach(c => {
+        const mode = fenceMode((c.className.match(/language-([\w+#-]+)/) || [])[1]);
+        if (!mode) return;
+        const t = c.textContent;
+        c.textContent = '';
+        try { CodeMirror.runMode(t, mode, c); } catch { c.textContent = t; }
+      });
+    }
+    // code blocks: a copy button (and the language) at the top right
+    md.doc.querySelectorAll('pre').forEach(pre => {
+      const box = document.createElement('div');
+      box.className = 'fx-md-code';
+      pre.replaceWith(box);
+      box.appendChild(pre);
+      const lang = ((pre.querySelector('code')?.className || '').match(/language-([\w+#-]+)/) || [])[1];
+      box.insertAdjacentHTML('beforeend', `<div class="fx-md-code-bar">${lang ? `<span>${esc(lang)}</span>` : ''}`
+        + '<button type="button" class="fx-md-copy" title="Copy" aria-label="Copy code"><svg><use href="#i-copy"/></svg></button></div>');
+    });
+    md.pv.scrollTop = keep;
+    md.stale = false;
+    if (md.anchor) { mdScrollTo(tab, md.anchor); md.anchor = ''; }
+  }
+
+  /** the three view buttons in the tab bar — shown for Markdown files */
+  function renderMdModes() {
+    const el = $('#fx-mdmodes');
+    if (!el) return;
+    const t = st.active;
+    el.hidden = !t?.md;
+    if (t?.md) el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.md === t.md.mode)));
+  }
+  $('#fx-mdmodes')?.addEventListener('click', e => {
+    const b = e.target.closest('button[data-md]');
+    if (b && st.active?.md) setMdMode(st.active, b.dataset.md);
+  });
+
   const LANG = {
     php: ['application/x-httpd-php', 'PHP'], phtml: ['application/x-httpd-php', 'PHP'], inc: ['application/x-httpd-php', 'PHP'],
     html: ['htmlmixed', 'HTML'], htm: ['htmlmixed', 'HTML'], twig: ['htmlmixed', 'Twig'], vue: ['htmlmixed', 'Vue'],
@@ -722,6 +939,7 @@ const fx = (() => {
     { n: 'Unfold all', mac: 'Cmd-K Cmd-J', pc: 'Ctrl-K Ctrl-J', run: 'unfoldAll' },
     // terminal & layout
     { n: 'Toggle terminal', mac: 'Ctrl-`', pc: 'Ctrl-`', run: () => toggleTerm(), ed: false },
+    { n: 'Toggle Git log', mac: 'Cmd-9', pc: 'Alt-9', run: () => showGitLog(!glShown()), ed: false },
     { n: 'New terminal', mac: 'Shift-Ctrl-`', pc: 'Shift-Ctrl-`', run: () => newSession(tm.cur?.cwd || ''), ed: false },
     { n: 'Open terminal in this file’s folder', run: (cm, t) => termAt(parent(t.path)) },
     { n: 'Full screen: whole screen', mac: ['Ctrl-Cmd-F', 'Cmd-K Z'], pc: ['Shift-Alt-Enter', 'Ctrl-K Z'], run: () => toggleFull(fullMode !== 'screen', 'screen'), ed: false },
@@ -1406,8 +1624,12 @@ const fx = (() => {
     Object.assign(tab, { kind: r.kind, hash: r.hash, size: r.size, mtime: r.mtime, writable: r.writable, svg: r.svg, mime: r.mime });
     tab.pane.innerHTML = '';
     tab.ed = null;
+    tab.md = null;
+    tab.pane.classList.remove('fx-md');
+    delete tab.pane.dataset.md;
     if (r.kind === 'text') {
-      tab.ed = makeEditor(tab.pane, tab, r.content);
+      if (isMd(tab.path)) setupMd(tab, r.content);
+      else tab.ed = makeEditor(tab.pane, tab, r.content);
     } else if (r.kind === 'media') {
       const u = rawUrl(tab.path);
       const m = r.mime || '';
@@ -1603,7 +1825,7 @@ const fx = (() => {
   function renderChrome() {
     const t = st.active;
     if (t?.ed?.cm && !t.symbol) t.symbol = symbolsAt(t.ed.cm, t.path);
-    renderCrumbs(); renderStatus(); renderProbs();
+    renderCrumbs(); renderStatus(); renderProbs(); renderMdModes();
   }
 
   /** Navigation bar: site › folders › file › class › function at the cursor. */
@@ -1814,6 +2036,8 @@ const fx = (() => {
     // Information only, like an IDE: message on the left; file facts on the
     // right (language, position, indentation are clickable pickers).
     const bits = [`<span class="${msg[1]}">${esc(msg[0])}</span>`];
+    gitCheck();
+    if (git.info) bits.push(gitChip(git.info));
     if (idx.site === st.site && idx.running && !idx.done) {
       bits.push(`<span class="fx-st fx-st-idx" title="Building the code index for ⌘-click and hover docs — they work for indexed files already">Indexing… ${idx.pending ? idx.pending + ' files' : ''}</span>`);
     } else if (idx.site === st.site && idx.error) {
@@ -1843,6 +2067,7 @@ const fx = (() => {
   $('#fx-status').addEventListener('click', e => {
     const k = e.target.closest('[data-k]')?.dataset.k;
     const tab = st.active;
+    if (k === 'git') { gitPop.open ? gitClose() : gitOpen(e.target.closest('[data-k]').getBoundingClientRect()); return; }
     if (!k || !tab) return;
     if (k === 'save') save(tab);
     if (k === 'find') tab.ed?.find();
@@ -1861,6 +2086,699 @@ const fx = (() => {
       dialog({ title: base(tab.path), html: `<img class="fx-media" style="max-height:50vh;display:block;margin:0 auto" src="${rawUrl(tab.path)}" alt="">`,
         buttons: [{ label: 'Close', value: null, cls: 'ink', focus: true }] });
     }
+  });
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  GIT BRANCH — status bar chip + switcher (api.php git_* → GitRepo)
+  //  The repo is the one around the terminal's folder (while the terminal
+  //  shows), else around the open file. Refreshed when that folder changes,
+  //  after each terminal command and when the window comes back.
+  // ═════════════════════════════════════════════════════════════════════
+  const gitEl = $('#fx-git');
+  function gitWhere() {
+    if (git.pin != null && glShown()) return git.pin;     // the Git log keeps its repo
+    if (tm.cur && tmShown()) return tm.cur.cwd || '';
+    if (st.active?.path) return parent(st.active.path);
+    return tm.cur?.cwd || '';
+  }
+  /** Look the repo up again if the folder changed (cheap; called from renderStatus). */
+  function gitCheck(force = false) {
+    if (!st.site) return;
+    const where = gitWhere();
+    if (git.site !== st.site) { git.info = null; git.site = st.site; git.where = null; git.pin = null; }
+    if (!force && where === git.where) return;
+    git.where = where;
+    clearTimeout(git.timer);
+    git.timer = setTimeout(gitLoad, force ? 0 : 150);
+  }
+  async function gitLoad() {
+    const site = st.site, my = ++git.seq;
+    const r = await get('git_status', { cwd: git.where || '' });
+    if (my !== git.seq || site !== st.site) return;
+    const prev = git.info;
+    git.info = r.ok && r.repo != null ? r : null;
+    git.at = Date.now();
+    // switched / pulled / committed elsewhere (the terminal): the files changed on disk
+    const moved = prev && git.info && prev.repo === git.info.repo && (prev.branch !== git.info.branch || prev.oid !== git.info.oid);
+    if (moved && !git.busy && !git.synced) gitAfterSwitch();
+    git.synced = false;
+    if (glShown()) glSync(moved);
+    renderStatus();
+    if (gitPop.open) gitRender();
+  }
+  function gitChip(g) {
+    const where = g.repo ? g.repo : `${st.site} (site folder)`;
+    const tip = [`Git repository: ${where}`,
+      g.detached ? `Detached HEAD at ${g.branch}` : `Branch: ${g.branch}${g.upstream ? ` → ${g.upstream}` : ' (not pushed yet)'}`,
+      g.ahead || g.behind ? `${g.ahead} to push, ${g.behind} to pull` : '',
+      g.changes ? `${g.changes} changed file${g.changes > 1 ? 's' : ''}` : 'No changes',
+      'Click to switch branch'].filter(Boolean).join('\n');
+    return `<button class="fx-st fx-st-git ${gitPop.open ? 'on' : ''}" data-k="git" title="${esc(tip)}"><svg><use href="#i-branch"/></svg>`
+      + `<span>${esc(g.branch || '?')}</span>${g.changes ? '<i class="fx-git-dot"></i>' : ''}`
+      + `${g.ahead ? `<em>↑${g.ahead}</em>` : ''}${g.behind ? `<em>↓${g.behind}</em>` : ''}</button>`;
+  }
+
+  function gitOpen(at) {
+    gitPop.open = true;
+    gitPop.q = '';
+    gitEl.hidden = false;
+    gitEl.innerHTML = `<div class="fx-git-in"><svg><use href="#i-search"/></svg><input type="text" placeholder="Search branches" autocomplete="off" spellcheck="false" aria-label="Search branches"></div><div class="fx-git-list" role="menu"></div>`;
+    gitRender();
+    const fr = root.getBoundingClientRect();
+    gitEl.style.left = Math.max(8, Math.min(at.left - fr.left, fr.width - gitEl.offsetWidth - 8)) + 'px';
+    gitEl.style.bottom = Math.max(8, fr.bottom - at.top + 6) + 'px';
+    $('input', gitEl).focus();
+    renderStatus();
+    gitCheck(true);                      // fresh branch list (e.g. made in the terminal)
+  }
+  function gitClose() {
+    if (!gitPop.open) return;
+    gitPop.open = false;
+    gitEl.hidden = true;
+    gitEl.innerHTML = '';
+    renderStatus();
+  }
+  function gitRender() {
+    const list = $('.fx-git-list', gitEl);
+    const g = git.info;
+    if (!list) return;
+    if (!g) { list.innerHTML = '<div class="fx-git-empty">No Git repository here</div>'; return; }
+    const q = gitPop.q.toLowerCase();
+    const hit = s => !q || s.toLowerCase().includes(q);
+    const act = (k, ic, label) => hit(label) ? `<button class="fx-mi" data-g="${k}"><svg><use href="#i-${ic}"/></svg>${label}</button>` : '';
+    const h = [act('new', 'plus', 'New branch…'), act('fetch', 'refresh', 'Fetch from remote'), act('log', 'branch', 'Show Git log')].filter(Boolean);
+    if (h.length) h.push('<div class="fx-mdiv"></div>');
+    const loc = g.local.filter(b => hit(b.name));
+    if (loc.length) {
+      h.push('<div class="fx-git-h">Local</div>');
+      for (const b of loc) {
+        const track = b.track && b.track !== 'gone' ? b.track.replace(/ahead (\d+)/, '↑$1').replace(/behind (\d+)/, '↓$1').replace(', ', ' ') : '';
+        h.push(`<button class="fx-mi fx-git-b ${b.current ? 'cur' : ''}" data-g="sw" data-b="${esc(b.name)}" title="${b.current ? 'Current branch' : `Switch to ${esc(b.name)}`}">`
+          + `<svg><use href="#i-${b.current ? 'star-fill' : 'branch'}"/></svg><span class="fx-git-n">${esc(b.name)}</span>`
+          + `<span class="fx-mi-k">${esc(b.track === 'gone' ? `${b.upstream} (gone)` : b.upstream)}${track ? ' ' + esc(track) : ''}</span></button>`);
+      }
+    }
+    const byRemote = new Map();
+    for (const b of g.remote) if (hit(b.full)) (byRemote.get(b.remote) || byRemote.set(b.remote, []).get(b.remote)).push(b);
+    for (const [rm, bs] of byRemote) {
+      h.push(`<div class="fx-git-h">Remote · ${esc(rm)}</div>`);
+      for (const b of bs) {
+        const isUp = g.upstream === b.full;
+        h.push(`<button class="fx-mi fx-git-b" data-g="swr" data-b="${esc(b.full)}" title="Check out ${esc(b.full)} as a local branch">`
+          + `<svg><use href="#i-${isUp ? 'star' : 'branch'}"/></svg><span class="fx-git-n">${esc(b.name)}</span><span class="fx-mi-k">${esc(b.full)}</span></button>`);
+      }
+    }
+    if (!loc.length && !byRemote.size && q) h.push(`<div class="fx-git-empty">No branch matches “${esc(gitPop.q)}”</div>`);
+    list.innerHTML = h.join('');
+  }
+
+  gitEl.addEventListener('input', e => { gitPop.q = e.target.value.trim(); gitRender(); });
+  gitEl.addEventListener('keydown', e => {
+    e.stopPropagation();
+    const items = $$('.fx-mi', gitEl);
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); gitClose(); $('[data-k="git"]', root)?.focus(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); items[Math.min(items.length - 1, i + 1)]?.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); (i <= 0 ? $('input', gitEl) : items[i - 1]).focus(); }
+    else if (e.key === 'Enter' && e.target.tagName === 'INPUT') {
+      e.preventDefault();
+      ($('.fx-git-b:not(.cur)', gitEl) || items[0])?.click();
+    }
+  });
+  gitEl.addEventListener('click', e => {
+    const b = e.target.closest('[data-g]');
+    if (!b) return;
+    const k = b.dataset.g;
+    if (k === 'sw' && b.classList.contains('cur')) { gitClose(); return; }
+    gitClose();
+    if (k === 'new') gitNew();
+    if (k === 'fetch') gitFetch();
+    if (k === 'log') showGitLog(true);
+    if (k === 'sw' || k === 'swr') gitSwitch(b.dataset.b, k === 'swr');
+  });
+  document.addEventListener('mousedown', e => {
+    if (gitPop.open && !gitEl.contains(e.target) && !e.target.closest('[data-k="git"]')) gitClose();
+  });
+
+  /** Unsaved tabs would be left with the other branch's text: save them first. */
+  async function gitSaveFirst(what) {
+    const dirty = st.tabs.filter(t => t.dirty);
+    if (!dirty.length) return true;
+    const v = await dialog({
+      title: 'Unsaved changes',
+      text: `Save ${dirty.length === 1 ? `<b>${esc(dirty[0].path)}</b>` : `${dirty.length} files`} before ${what}?`,
+      buttons: [{ label: 'Cancel', value: null }, { label: 'Save and continue', value: 'save', cls: 'ink', focus: true }],
+    });
+    if (v !== 'save') return false;
+    for (const t of dirty) if (!(await save(t))) return false;
+    return true;
+  }
+  async function gitFail(title, err) {
+    status(title, 'err');
+    await dialog({ title, pre: err || 'git failed', buttons: [{ label: 'OK', value: null, cls: 'ink', focus: true }] });
+  }
+  /** The files on disk changed: reload the tree and every open file. */
+  async function gitAfterSwitch() {
+    await refreshDir('');
+    const gone = [];
+    for (const t of [...st.tabs]) {
+      if (t.dirty) continue;
+      const r = await get('fm_read', { path: t.path });
+      if (!r.ok) { gone.push(t.path); continue; }
+      if (r.hash !== t.hash || r.kind !== t.kind) await reload(t);
+    }
+    if (gone.length) toast(`Not on this branch: ${gone.slice(0, 3).join(', ')}${gone.length > 3 ? ` +${gone.length - 3}` : ''}`, 'err');
+    symCache.clear();
+    indexSite();
+  }
+  async function gitSwitch(branch, remote) {
+    const g = git.info;
+    if (!g || git.busy) return;
+    if (!(await gitSaveFirst(`switching to ${branch}`))) return;
+    git.busy = true;
+    status(`Switching to ${branch}…`);
+    const r = await call('git_switch', { repo: g.repo, branch, remote: remote ? '1' : '' });
+    git.busy = false;
+    if (!r.ok) { await gitFail(`Could not switch to ${branch}`, r.error); return; }
+    await gitAfterSwitch();
+    status(`On branch ${remote ? branch.slice(branch.indexOf('/') + 1) : branch}`, 'ok');
+    git.synced = true;                   // files already reloaded
+    gitCheck(true);
+  }
+  async function gitNew(from = '') {
+    const g = git.info;
+    if (!g || git.busy) return;
+    if (from && !(await gitSaveFirst('switching branches'))) return;
+    const name = await dialog({
+      title: 'New branch',
+      text: from ? `From commit <b>${esc(from.slice(0, 10))}</b> in ${esc(g.repo || st.site)}.`
+        : `From <b>${esc(g.branch)}</b> in ${esc(g.repo || st.site)}. Your changes come along.`,
+      input: '',
+      buttons: [{ label: 'Cancel', value: null }, { label: 'Create and switch', value: 'input', cls: 'ink' }],
+    });
+    if (!name) return;
+    git.busy = true;
+    const r = await call('git_new', { repo: g.repo, name, from });
+    git.busy = false;
+    if (!r.ok) { await gitFail('Could not create the branch', r.error); return; }
+    if (from) { await gitAfterSwitch(); git.synced = true; }
+    status(`On new branch ${name}`, 'ok');
+    gitCheck(true);
+  }
+  async function gitFetch() {
+    const g = git.info;
+    if (!g || git.busy) return;
+    git.busy = true;
+    status('Fetching…');
+    const r = await call('git_fetch', { repo: g.repo });
+    git.busy = false;
+    if (!r.ok) { await gitFail('Fetch failed', r.error); return; }
+    status('Fetched', 'ok');
+    gitCheck(true);
+    if (glShown()) { glRenderTree(); glReload(); }
+  }
+  window.addEventListener('focus', () => {
+    if (root.classList.contains('open') && Date.now() - git.at > 4000) gitCheck(true);
+  });
+
+  // ═════════════════════════════════════════════════════════════════════
+  //  GIT LOG — tool window (⌘9), like an IDE's: branches and tags on the
+  //  left, commits with a graph in the middle (filters: text / hash, branch,
+  //  user, date, path), the selected commit's files and details on the right.
+  //  It shares the bottom area with the terminal (one at a time) and keeps
+  //  the repo the status bar showed when it was opened.
+  // ═════════════════════════════════════════════════════════════════════
+  const glEl = $('#fx-gl'), glList = $('#fx-gl-list'), glTree = $('#fx-gl-tree'), glDet = $('#fx-gl-det');
+  const gl = {
+    repo: undefined, commits: [], byH: new Map(), more: false, loading: false, seq: 0, lanes: [], maxLanes: 1,
+    sel: '', detSeq: 0, tags: [], authors: [], me: '', rq: '', closed: new Set(['tags']),
+    f: { refs: [], refLabel: '', q: '', regex: false, case: false, author: '', authorLabel: '', since: 0, path: '' },
+  };
+  const glShown = () => !glEl.hidden;
+  if (!IS_MAC) $('#fx-gl-btn').dataset.tip = 'Git (Alt+9)';
+
+  function showGitLog(on = true) {
+    if (on === glShown()) { if (on) glList.focus(); return; }
+    if (on) {
+      // keep the status bar's repo while the log is open (else the open file's)
+      git.pin = git.info ? git.where : (st.active?.path ? parent(st.active.path) : gitWhere());
+      if (tmShown()) showTerm(false, false);
+    } else git.pin = null;
+    glEl.hidden = !on;
+    const b = $('#fx-gl-btn');
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    st.tabs.forEach(t => t.ed?.refresh());
+    if (on) {
+      glEl.style.height = gl.h + 'px';
+      gl.repo = undefined;                  // load once the status arrives
+      gitCheck(true);
+      glList.focus();
+    } else st.active?.ed?.focus();
+    renderStatus();
+  }
+  /** Called after every status load while the log shows. */
+  function glSync(moved) {
+    const repo = git.info ? git.info.repo : null;
+    $('#fx-gl-repo').textContent = repo == null ? '' : (repo || st.site);
+    if (repo !== gl.repo) {
+      gl.repo = repo;
+      gl.f.refs = []; gl.f.refLabel = ''; gl.f.path = ''; gl.sel = '';
+      glDet.innerHTML = '';
+      if (repo == null) {
+        glTree.innerHTML = '';
+        glList.innerHTML = '<div class="fx-gl-empty">No Git repository here. Open a file or a terminal inside a repository, then open Git again.</div>';
+        glDetEmpty();
+        return;
+      }
+      glReload();
+      return;
+    }
+    glRenderTree();
+    if (moved) glReload();
+  }
+
+  // ── commits ──────────────────────────────────────────────────────────
+  function glReload() {
+    gl.seq++;
+    if (!git.info) { glList.innerHTML = '<div class="fx-gl-empty">No Git repository here. Open a file or a terminal inside a repository, then open Git again.</div>'; return; }
+    Object.assign(gl, { commits: [], byH: new Map(), more: true, loading: false, lanes: [], maxLanes: 1 });
+    glList.scrollTop = 0;
+    glList.innerHTML = '<div class="fx-gl-empty"><span class="spin"></span></div>';
+    glRenderFilters();
+    if (!gl.sel) glDetEmpty();
+    glMore();
+  }
+  async function glMore() {
+    if (gl.loading || !gl.more || !git.info) return;
+    gl.loading = true;
+    const my = gl.seq, f = gl.f;
+    const r = await get('git_log', {
+      repo: git.info.repo, skip: gl.commits.length, limit: 200, q: f.q, regex: f.regex ? 1 : '', case: f.case ? 1 : '',
+      author: f.author, since: f.since || '', path: f.path, refs: JSON.stringify(f.refs),
+    });
+    if (my !== gl.seq) return;
+    gl.loading = false;
+    if (!r.ok) { gl.more = false; glList.innerHTML = `<div class="fx-gl-empty err">${esc(r.error)}</div>`; return; }
+    const first = !gl.commits.length;
+    if (first && r.tags) { gl.tags = r.tags; gl.authors = r.authors || []; gl.me = r.me || ''; glRenderTree(); }
+    const graph = !f.q && !f.author && !f.since;
+    const rows = r.commits.map(c => { gl.byH.set(c.h, c); return glRow(c, graph); }).join('');
+    gl.commits.push(...r.commits);
+    gl.more = r.more;
+    glList.style.setProperty('--gw', `${Math.min(gl.maxLanes, 12) * 14 + 8}px`);
+    if (first) glList.innerHTML = rows || '<div class="fx-gl-empty">No commits match these filters</div>';
+    else glList.insertAdjacentHTML('beforeend', rows);
+    if (gl.sel && gl.byH.has(gl.sel)) $(`.fx-gl-row[data-h="${gl.sel}"]`, glList)?.classList.add('on');
+    // short list: keep loading until it scrolls
+    if (gl.more && glList.scrollHeight <= glList.clientHeight + 40) glMore();
+  }
+  glList.addEventListener('scroll', () => {
+    if (glList.scrollTop + glList.clientHeight > glList.scrollHeight - 500) glMore();
+  });
+
+  // Graph: lanes hold the commit each line is waiting for; a commit takes
+  // its lane (or a free one), lines waiting for it join it, its first parent
+  // continues the lane and other parents get one each (merges).
+  const LANE_C = ['#7c83f7', '#e0a447', '#36c48a', '#e2669c', '#45ade0', '#b88cf0', '#ef7a4f', '#93c454'];
+  const laneC = i => LANE_C[i % LANE_C.length];
+  function glGraph(c) {
+    const L = gl.lanes, before = L.slice();
+    let col = L.indexOf(c.h);
+    const starts = col < 0;
+    if (starts) { col = L.indexOf(null); if (col < 0) col = L.length; L[col] = c.h; }
+    for (let i = 0; i < L.length; i++) if (i !== col && L[i] === c.h) L[i] = null;
+    L[col] = c.p[0] || null;
+    const fresh = new Set(), extra = [];
+    for (const p of c.p.slice(1)) {
+      let j = L.indexOf(p);
+      if (j < 0) { j = L.indexOf(null); if (j < 0) j = L.length; L[j] = p; fresh.add(j); } else extra.push(j);
+    }
+    while (L.length && L[L.length - 1] == null) L.pop();
+    const after = L.slice();
+    const n = Math.max(before.length, after.length, col + 1);
+    gl.maxLanes = Math.max(gl.maxLanes, n);
+    const x = i => 7 + i * 14, H = 26, M = 13;
+    const seg = (x1, y1, x2, y2, i) => `<path d="M${x1} ${y1}${x1 === x2 ? `V${y2}` : `C${x1} ${(y1 + y2) / 2} ${x2} ${(y1 + y2) / 2} ${x2} ${y2}`}" stroke="${laneC(i)}"/>`;
+    let s = '';
+    before.forEach((h, i) => { if (h != null && !(starts && i === col)) s += seg(x(i), 0, x(h === c.h ? col : i), M, h === c.h ? col : i); });
+    after.forEach((h, i) => { if (h != null) s += seg(fresh.has(i) || i === col ? x(col) : x(i), M, x(i), H, i); });
+    extra.forEach(j => { s += seg(x(col), M, x(j), H, j); });
+    const merge = c.p.length > 1;
+    s += `<circle cx="${x(col)}" cy="${M}" r="${merge ? 3 : 3.6}" fill="${merge ? 'var(--fx-ed)' : laneC(col)}" stroke="${laneC(col)}" stroke-width="${merge ? 2 : 0}"/>`;
+    return `<svg width="${n * 14 + 2}" height="${H}" fill="none" stroke-width="1.6">${s}</svg>`;
+  }
+  function glRefs(d) {
+    if (!d) return '';
+    // Like an IDE: HEAD and its branch are one label; a branch and its remote
+    // copy on the same commit are one ("origin & main").
+    const remotes = new Set((git.info?.remote || []).map(b => b.full));
+    let head = '', detached = false;
+    const loc = [], rem = [], tags = [];
+    for (const r of d.split(', ')) {
+      if (r.startsWith('HEAD -> ')) { head = r.slice(8); loc.push(head); }
+      else if (r === 'HEAD') detached = true;
+      else if (r.startsWith('tag: ')) tags.push(r.slice(5));
+      else if (/\/HEAD$/.test(r)) continue;
+      else (remotes.has(r) ? rem : loc).push(r);
+    }
+    const chip = (cls, label, title) => `<i class="fx-gl-ref ${cls}" title="${esc(title)}">${esc(label)}</i>`;
+    const out = [];
+    if (detached) out.push(chip('head', 'HEAD', 'Detached HEAD'));
+    for (const b of loc) {
+      const twin = rem.find(r => r.slice(r.indexOf('/') + 1) === b);
+      if (twin) rem.splice(rem.indexOf(twin), 1);
+      const label = twin ? `${twin.slice(0, twin.indexOf('/'))} & ${b}` : b;
+      out.push(chip(b === head ? 'head' : 'loc', label,
+        `${b === head ? 'HEAD → ' : 'Local branch '}${b}${twin ? `\nSame commit as ${twin}` : ''}`));
+    }
+    for (const r of rem) out.push(chip('rem', r, `Remote branch ${r}`));
+    for (const t of tags) out.push(chip('tag', t, `Tag ${t}`));
+    return out.join('');
+  }
+  const glDate = t => {
+    const d = new Date(t * 1000), now = new Date();
+    const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+    if (d.toDateString() === now.toDateString()) return `Today ${time}`;
+    if (d.toDateString() === new Date(now - 864e5).toDateString()) return `Yesterday ${time}`;
+    return d.toLocaleDateString(undefined, { day: 'numeric', month: 'numeric', year: '2-digit' }) + ', ' + time;
+  };
+  function glRow(c, graph) {
+    const g = graph ? glGraph(c) : `<svg width="16" height="26"><circle cx="7" cy="13" r="3.6" fill="${laneC(0)}"/></svg>`;
+    return `<div class="fx-gl-row" data-h="${c.h}" role="row"><span class="fx-gl-g">${g}</span>`
+      + `<span class="fx-gl-sc"><span class="fx-gl-s" title="${esc(c.s)}">${esc(c.s)}</span><span class="fx-gl-rf">${glRefs(c.d)}</span></span>`
+      + `<span class="fx-gl-a" title="${esc(`${c.an} <${c.ae}>`)}">${esc(c.an)}</span><span class="fx-gl-d" title="${esc(new Date(c.at * 1000).toLocaleString())}">${glDate(c.at)}</span></div>`;
+  }
+
+  glList.addEventListener('click', e => {
+    const r = e.target.closest('.fx-gl-row');
+    if (r) glSelect(r.dataset.h);
+  });
+  glList.addEventListener('contextmenu', e => {
+    const r = e.target.closest('.fx-gl-row');
+    if (!r) return;
+    e.preventDefault();
+    glSelect(r.dataset.h);
+    const c = gl.byH.get(r.dataset.h);
+    popMenu(e.clientX, e.clientY, [
+      { label: 'Copy revision number', fn: () => copyToClipboard(c.h).then(ok => status(ok ? `Copied ${c.h.slice(0, 10)}` : 'Could not copy', ok ? 'ok' : 'err')) },
+      { label: 'Copy commit message', fn: () => copyToClipboard(c.s).then(ok => status(ok ? 'Copied' : 'Could not copy', ok ? 'ok' : 'err')) },
+      '-',
+      { label: 'New branch from here…', fn: () => gitNew(c.h) },
+    ]);
+  });
+  glList.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    e.preventDefault();
+    const i = gl.commits.findIndex(c => c.h === gl.sel);
+    const n = gl.commits[Math.max(0, Math.min(gl.commits.length - 1, i < 0 ? 0 : i + (e.key === 'ArrowDown' ? 1 : -1)))];
+    if (n) glSelect(n.h, true);
+  });
+
+  // ── details of the selected commit ───────────────────────────────────
+  function glDetEmpty() {
+    glDet.innerHTML = '<div class="fx-gl-blank"><svg><use href="#i-branch"/></svg><b>No commit selected</b><span>Pick a commit to see the files it changed and its details.</span></div>';
+  }
+  async function glSelect(h, scroll = false) {
+    if (!h || !git.info) return;
+    gl.sel = h;
+    $$('.fx-gl-row.on', glList).forEach(r => r.classList.remove('on'));
+    const row = $(`.fx-gl-row[data-h="${h}"]`, glList);
+    row?.classList.add('on');
+    if (scroll) row?.scrollIntoView({ block: 'nearest' });
+    const my = ++gl.detSeq;
+    clearTimeout(gl.detT);
+    // arrow keys: wait for the key to rest
+    await new Promise(res => { gl.detT = setTimeout(res, scroll ? 120 : 0); });
+    if (my !== gl.detSeq) return;
+    const r = await get('git_show', { repo: git.info.repo, hash: h });
+    if (my !== gl.detSeq) return;
+    if (!r.ok) { glDet.innerHTML = `<div class="fx-gl-empty err">${esc(r.error)}</div>`; return; }
+    gl.det = r;
+    const add = r.files.reduce((a, f) => a + (f.add || 0), 0), del = r.files.reduce((a, f) => a + (f.del || 0), 0);
+    const ST = { A: 'Added', M: 'Modified', D: 'Deleted', R: 'Renamed', C: 'Copied', T: 'Type changed' };
+    const files = r.files.map((f, i) => {
+      const dir = parent(f.path);
+      return `<div class="fx-row fx-gl-file" data-i="${i}" style="--d:0" title="${esc(`${ST[f.st] || f.st}: ${f.from ? `${f.from} → ${f.path}` : f.path}`)}\nClick: diff · double-click: open">`
+        + `<b class="fx-gl-st ${f.st}">${f.st}</b>${fileIcon(base(f.path), false)}<span class="fx-name">${esc(base(f.path))}</span>`
+        + `<span class="fx-meta">${esc(f.from ? `${f.from} →` : dir)}</span>`
+        + `<span class="fx-gl-n">${f.add != null ? `<em class="a">+${f.add}</em><em class="d">−${f.del}</em>` : 'bin'}</span></div>`;
+    }).join('');
+    const [subj, ...body] = r.msg.split('\n');
+    const people = r.ae === r.ce && r.an === r.cn ? '' : `<div class="fx-gl-kv"><span>Committed</span>${esc(r.cn)} &lt;${esc(r.ce)}&gt; · ${esc(new Date(r.ct * 1000).toLocaleString())}</div>`;
+    glDet.innerHTML = `<div class="fx-side-bar fx-gl-sec"><span class="fx-side-t">Changes · ${r.files.length} file${r.files.length === 1 ? '' : 's'}</span><span class="fx-gl-n"><em class="a">+${add}</em><em class="d">−${del}</em></span></div>`
+      + `<div class="fx-tree fx-gl-files">${files || '<div class="fx-gl-empty">No file changes</div>'}</div>`
+      + `<div class="fx-side-bar fx-gl-sec fx-gl-sec2"><div class="fx-gl-rgrip" title="Drag to resize · double-click to reset"></div><span class="fx-side-t">Commit${r.parents.length > 1 ? ' · merge' : ''}</span><button class="fx-gl-hash" title="Copy the full hash">${r.h.slice(0, 10)}<svg><use href="#i-copy"/></svg></button></div>`
+      + `<div class="fx-gl-info"><div class="fx-gl-subj">${esc(subj)}</div>${body.join('\n').trim() ? `<div class="fx-gl-body">${esc(body.join('\n').trim())}</div>` : ''}`
+      + `<div class="fx-gl-kv"><span>Author</span>${esc(r.an)} &lt;${esc(r.ae)}&gt; · ${esc(new Date(r.at * 1000).toLocaleString())}</div>${people}`
+      + (r.refs ? `<div class="fx-gl-kv"><span>Refs</span><span class="fx-gl-rf">${glRefs(r.refs)}</span></div>` : '')
+      + (r.branches.length ? `<div class="fx-gl-kv"><span>In ${r.branches.length} branch${r.branches.length === 1 ? '' : 'es'}</span>${esc(r.branches.slice(0, 8).join(', '))}${r.branches.length > 8 ? ` +${r.branches.length - 8}` : ''}</div>` : '')
+      + '</div>';
+  }
+  glDet.addEventListener('click', e => {
+    if (e.target.closest('.fx-gl-hash')) {
+      copyToClipboard(gl.det.h).then(ok => status(ok ? `Copied ${gl.det.h.slice(0, 10)}` : 'Could not copy', ok ? 'ok' : 'err'));
+      return;
+    }
+    const f = e.target.closest('.fx-gl-file');
+    if (!f) return;
+    $$('.fx-gl-file.sel', glDet).forEach(x => x.classList.remove('sel'));
+    f.classList.add('sel');
+    clearTimeout(gl.fileT);
+    gl.fileT = setTimeout(() => glDiff(gl.det, gl.det.files[+f.dataset.i]), 220);   // not on a double-click
+  });
+  glDet.addEventListener('dblclick', e => {
+    const f = e.target.closest('.fx-gl-file');
+    if (!f) return;
+    clearTimeout(gl.fileT);
+    glOpenFile(gl.det.files[+f.dataset.i]);
+  });
+  const glFilePath = f => join(git.info?.repo || '', f.path);
+  function glOpenFile(f) {
+    if (f.st === 'D') { toast(`${f.path} was deleted in this commit`, 'err'); return; }
+    openFile(glFilePath(f));
+  }
+  async function glDiff(c, f) {
+    const r = await get('git_diff', { repo: git.info.repo, hash: c.h, path: f.path });
+    if (!r.ok) { toast(r.error, 'err'); return; }
+    let o = 0, n = 0, started = false;
+    const rows = [];
+    for (const l of r.diff.split('\n')) {
+      const h = l.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)/);
+      if (h) { started = true; o = +h[1]; n = +h[2]; rows.push(`<div class="fx-gl-dl hunk"><span></span><span></span><span>${esc(l)}</span></div>`); continue; }
+      if (!started) { if (/^Binary files/.test(l)) rows.push(`<div class="fx-gl-dl hunk"><span></span><span></span><span>Binary file — no text diff</span></div>`); continue; }
+      if (l.startsWith('\\')) continue;
+      const k = l[0];
+      if (k === '+') rows.push(`<div class="fx-gl-dl add"><span></span><span>${n++}</span><span>${esc(l)}</span></div>`);
+      else if (k === '-') rows.push(`<div class="fx-gl-dl del"><span>${o++}</span><span></span><span>${esc(l)}</span></div>`);
+      else if (k === ' ') rows.push(`<div class="fx-gl-dl"><span>${o++}</span><span>${n++}</span><span>${esc(l)}</span></div>`);
+    }
+    if (!rows.length) rows.push('<div class="fx-gl-dl hunk"><span></span><span></span><span>No text changes (renamed, or mode changed)</span></div>');
+    if (r.cut) rows.push('<div class="fx-gl-dl hunk"><span></span><span></span><span>… the diff is too large to show in full</span></div>');
+    const v = await dialog({
+      title: `${f.from ? `${f.from} → ` : ''}${f.path}`,
+      html: `<div class="fx-gl-dmeta">${esc(c.h.slice(0, 10))} · ${esc(c.msg.split('\n')[0])}</div><div class="fx-gl-diff">${rows.join('')}</div>`,
+      buttons: [{ label: 'Open file', value: 'open' }, { label: 'Close', value: null, cls: 'ink', focus: true }],
+    });
+    if (v === 'open') glOpenFile(f);
+  }
+
+  // ── branches and tags (left) ─────────────────────────────────────────
+  function glRenderTree() {
+    const g = git.info;
+    if (!g) { glTree.innerHTML = ''; return; }
+    const q = gl.rq.toLowerCase(), hit = s => !q || s.toLowerCase().includes(q);
+    const sel = gl.f.refs[0] || '';
+    // same rows as the file tree (.fx-row: indent guides, chevrons, selection)
+    const item = (ref, label, ic, depth, cls = '', title = '', meta = '') =>
+      `<div class="fx-row fx-gl-ti ${cls} ${sel === ref ? 'sel' : ''}" data-ref="${esc(ref)}" style="--d:${depth}" title="${esc(title || ref)}" role="treeitem">`
+      + `<span class="fx-chev-sp"></span><svg class="fx-ic fx-gl-ic"><use href="#i-${ic}"/></svg><span class="fx-name">${esc(label)}</span>`
+      + (meta ? `<span class="fx-meta">${esc(meta)}</span>` : '') + '</div>';
+    const group = (key, label, depth, body, n) => {
+      if (!body) return '';
+      const open = !gl.closed.has(key) || !!q;
+      return `<div class="fx-row fx-gl-tg2 ${open ? 'exp' : ''}" data-g="${esc(key)}" style="--d:${depth}" role="treeitem" aria-expanded="${open}">`
+        + `<svg class="fx-chev"><use href="#i-chevd"/></svg>${fileIcon(label, true, open)}<span class="fx-name">${esc(label)}</span>`
+        + (n != null ? `<span class="fx-meta">${n}</span>` : '') + `</div>${open ? body : ''}`;
+    };
+    const h = [];
+    if (hit('HEAD current branch')) h.push(item('HEAD', 'HEAD', 'branch', 0, 'head', `HEAD → ${g.branch}`, 'current branch'));
+    h.push(group('local', 'Local', 0, g.local.filter(b => hit(b.name)).map(b =>
+      item(`refs/heads/${b.name}`, b.name, b.current ? 'star-fill' : 'branch', 1, b.current ? 'cur open-file' : '', `${b.name}${b.upstream ? ` → ${b.upstream}` : ''}${b.current ? ' (current)' : ''}\nClick: show only this branch · double-click: switch to it`, b.upstream)).join(''), g.local.length));
+    const byRemote = new Map();
+    for (const b of g.remote) if (hit(b.full)) (byRemote.get(b.remote) || byRemote.set(b.remote, []).get(b.remote)).push(b);
+    h.push(group('remote', 'Remote', 0, [...byRemote].map(([rm, bs]) => group(`r:${rm}`, rm, 1, bs.map(b =>
+      item(`refs/remotes/${b.full}`, b.name, g.upstream === b.full ? 'star' : 'branch', 2, '', `${b.full}\nClick: show only this branch · double-click: check it out`)).join(''), bs.length)).join('')));
+    h.push(group('tags', 'Tags', 0, gl.tags.filter(hit).map(t => item(`refs/tags/${t}`, t, 'tag', 1, 'tag')).join(''), gl.tags.length));
+    glTree.innerHTML = h.join('') || '<div class="fx-gl-empty">Nothing matches</div>';
+  }
+  $('#fx-gl-rq').addEventListener('input', e => { gl.rq = e.target.value.trim(); glRenderTree(); });
+  const refLabel = ref => ref === 'HEAD' ? 'HEAD' : ref.replace(/^refs\/(heads|remotes|tags)\//, '');
+  function glFilterRef(ref) {
+    const same = gl.f.refs[0] === ref;
+    gl.f.refs = same ? [] : [ref];
+    gl.f.refLabel = same ? '' : refLabel(ref);
+    glRenderTree();
+    glReload();
+  }
+  glTree.addEventListener('click', e => {
+    const grp = e.target.closest('.fx-gl-tg2');
+    if (grp) { const k = grp.dataset.g; gl.closed.has(k) ? gl.closed.delete(k) : gl.closed.add(k); glRenderTree(); return; }
+    const it = e.target.closest('.fx-gl-ti');
+    if (!it) return;
+    clearTimeout(gl.treeT);
+    gl.treeT = setTimeout(() => glFilterRef(it.dataset.ref), 220);   // not on a double-click
+  });
+  const glCheckout = ref => {
+    if (ref.startsWith('refs/heads/')) gitSwitch(ref.slice(11), false);
+    else if (ref.startsWith('refs/remotes/')) gitSwitch(ref.slice(13), true);
+  };
+  glTree.addEventListener('dblclick', e => {
+    const it = e.target.closest('.fx-gl-ti');
+    if (!it) return;
+    clearTimeout(gl.treeT);
+    glCheckout(it.dataset.ref);
+  });
+  glTree.addEventListener('contextmenu', e => {
+    const it = e.target.closest('.fx-gl-ti');
+    if (!it) return;
+    e.preventDefault();
+    const ref = it.dataset.ref, canCo = /^refs\/(heads|remotes)\//.test(ref);
+    popMenu(e.clientX, e.clientY, [
+      { label: 'Checkout', off: !canCo || it.classList.contains('cur'), fn: () => glCheckout(ref) },
+      { label: gl.f.refs[0] === ref ? 'Show all branches' : 'Show only this in the log', fn: () => glFilterRef(ref) },
+    ]);
+  });
+
+  // ── filters ──────────────────────────────────────────────────────────
+  function glRenderFilters() {
+    const f = gl.f;
+    const set = (k, v) => { const b = $(`.fx-gl-f[data-f="${k}"]`, glEl); b.textContent = v ? `${b.dataset.n}: ${v}` : b.dataset.n; b.classList.toggle('on', !!v); };
+    $$('.fx-gl-f', glEl).forEach(b => { b.dataset.n ||= b.textContent; });
+    set('branch', f.refLabel);
+    set('user', f.authorLabel);
+    set('date', { 1: 'Last 24 hours', 7: 'Last 7 days', 30: 'Last 30 days', 365: 'Last year' }[f.since] || '');
+    set('path', f.path);
+    $('#fx-gl-rx').classList.toggle('on', f.regex);
+    $('#fx-gl-cs').classList.toggle('on', f.case);
+  }
+  $$('.fx-gl-f', glEl).forEach(b => b.addEventListener('click', () => {
+    const g = git.info, f = gl.f;
+    if (!g) return;
+    const at = b.getBoundingClientRect();
+    const pick = fn => () => { fn(); glRenderTree(); glReload(); };
+    let items = [];
+    if (b.dataset.f === 'branch') {
+      const opt = (ref, label) => ({ label, on: f.refs[0] === ref, fn: pick(() => { f.refs = [ref]; f.refLabel = refLabel(ref); }) });
+      items = [{ label: 'All branches', on: !f.refs.length, fn: pick(() => { f.refs = []; f.refLabel = ''; }) }, opt('HEAD', 'HEAD (current branch)'), '-',
+        ...g.local.map(x => opt(`refs/heads/${x.name}`, x.name)),
+        ...(g.remote.length ? ['-', ...g.remote.map(x => opt(`refs/remotes/${x.full}`, x.full))] : []),
+        ...(gl.tags.length ? ['-', ...gl.tags.slice(0, 30).map(t => opt(`refs/tags/${t}`, `tag: ${t}`))] : [])];
+    } else if (b.dataset.f === 'user') {
+      const opt = (email, label) => ({ label, on: f.author === email, fn: pick(() => { f.author = email; f.authorLabel = email ? label.replace(/ <.*$/, '') : ''; }) });
+      items = [opt('', 'All users'), ...(gl.me ? [opt(gl.me, `me <${gl.me}>`)] : []), '-',
+        ...gl.authors.filter(a => a.email !== gl.me).map(a => opt(a.email, `${a.name} <${a.email}>`))];
+    } else if (b.dataset.f === 'date') {
+      items = [[0, 'All time'], [1, 'Last 24 hours'], [7, 'Last 7 days'], [30, 'Last 30 days'], [365, 'Last year']]
+        .map(([d, l]) => ({ label: l, on: f.since === d, fn: pick(() => { f.since = d; }) }));
+    } else {
+      const fileRel = st.active?.path && (g.repo === '' || under(st.active.path, g.repo)) ? st.active.path.slice(g.repo ? g.repo.length + 1 : 0) : null;
+      items = [
+        { label: 'All paths', on: !f.path, fn: pick(() => { f.path = ''; }) },
+        { label: fileRel ? `This file: ${fileRel}` : 'This file', off: !fileRel, on: !!fileRel && f.path === fileRel, fn: pick(() => { f.path = fileRel; }) },
+        { label: fileRel && parent(fileRel) ? `Its folder: ${parent(fileRel)}` : 'Its folder', off: !fileRel || !parent(fileRel), fn: pick(() => { f.path = parent(fileRel); }) },
+        { label: 'Choose a path…', fn: async () => {
+          const v = await dialog({ title: 'Show commits that touch', text: `A file or folder inside <b>${esc(g.repo || st.site)}</b>, e.g. <code>inc/cart.php</code> or <code>assets</code>.`,
+            input: f.path, buttons: [{ label: 'Cancel', value: null }, { label: 'Filter', value: 'input', cls: 'ink' }] });
+          if (v == null) return;
+          f.path = v.replace(/^\/+|\/+$/g, '');
+          glReload();
+        } },
+      ];
+    }
+    popMenu(at.left, at.bottom + 4, items);
+  }));
+  let glQT = 0;
+  $('#fx-gl-q').addEventListener('input', e => {
+    clearTimeout(glQT);
+    glQT = setTimeout(() => { gl.f.q = e.target.value.trim(); glReload(); }, 350);
+  });
+  $('#fx-gl-q').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { clearTimeout(glQT); gl.f.q = e.target.value.trim(); glReload(); }
+    if (e.key === 'Escape' && e.target.value) { e.stopPropagation(); e.target.value = ''; gl.f.q = ''; glReload(); }
+  });
+  $('#fx-gl-rx').addEventListener('click', () => { gl.f.regex = !gl.f.regex; if (gl.f.q) glReload(); else glRenderFilters(); });
+  $('#fx-gl-cs').addEventListener('click', () => { gl.f.case = !gl.f.case; if (gl.f.q) glReload(); else glRenderFilters(); });
+  $('#fx-gl-refresh').addEventListener('click', () => { gl.repo = undefined; gitCheck(true); });
+  $('#fx-gl-fetch').addEventListener('click', () => gitFetch());
+  $('#fx-gl-btn').addEventListener('click', () => showGitLog(!glShown()));
+  $('#fx-gl-hide').addEventListener('click', () => showGitLog(false));
+
+  // Column widths (branches | log | details) and the details split (files /
+  // commit), dragged like the file tree's edge; remembered; double-click resets.
+  const glBody = $('.fx-gl-body', glEl);
+  const GL_SIZES = { refs: ['--gl-refs', 140, 520], det: ['--gl-det', 220, 680], files: ['--gl-files', 60, 2000] };
+  function glSize(k, px) {
+    const [v] = GL_SIZES[k], el = k === 'files' ? glDet : glBody;
+    if (px == null) { el.style.removeProperty(v); try { localStorage.removeItem(`fx-gl-${k}`); } catch {} return; }
+    el.style.setProperty(v, px + 'px');
+  }
+  for (const k of Object.keys(GL_SIZES)) { const v = +(lsGetFx(`fx-gl-${k}`) || 0); if (v) glSize(k, v); }
+  function glDrag(e, k, axis) {
+    e.preventDefault();
+    const grip = e.target, [, min, maxCap] = GL_SIZES[k];
+    const box = k === 'refs' ? $('.fx-gl-refs', glEl) : k === 'det' ? glDet : $('.fx-gl-files', glDet);
+    if (!box) return;
+    const p0 = axis === 'x' ? e.clientX : e.clientY;
+    const s0 = axis === 'x' ? box.offsetWidth : box.offsetHeight;
+    // keep the log at least 260px wide / the commit details at least 70px tall
+    const room = k === 'files' ? glDet.clientHeight - 70 - 72
+      : glBody.clientWidth - 260 - (k === 'refs' ? glDet.offsetWidth : $('.fx-gl-refs', glEl).offsetWidth);
+    const max = Math.max(min, Math.min(maxCap, room));
+    let size = s0;
+    grip.setPointerCapture(e.pointerId);
+    root.classList.add(axis === 'x' ? 'fx-resizing-x' : 'fx-resizing');
+    grip.classList.add('on');
+    const move = ev => {
+      const d = (axis === 'x' ? ev.clientX : ev.clientY) - p0;
+      size = Math.round(Math.max(min, Math.min(max, s0 + (k === 'det' ? -d : d))));
+      glSize(k, size);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', () => {
+      grip.removeEventListener('pointermove', move);
+      root.classList.remove('fx-resizing-x', 'fx-resizing');
+      grip.classList.remove('on');
+      try { localStorage.setItem(`fx-gl-${k}`, String(size)); } catch {}
+    }, { once: true });
+  }
+  $$('.fx-gl-cgrip', glEl).forEach(g => {
+    g.addEventListener('pointerdown', e => glDrag(e, g.dataset.col, 'x'));
+    g.addEventListener('dblclick', () => glSize(g.dataset.col, null));
+  });
+  glDet.addEventListener('pointerdown', e => { if (e.target.classList.contains('fx-gl-rgrip')) glDrag(e, 'files', 'y'); });
+  glDet.addEventListener('dblclick', e => { if (e.target.classList.contains('fx-gl-rgrip')) glSize('files', null); });
+
+  // panel height: drag the top edge
+  gl.h = +(lsGetFx('fx-gl-h') || 320);
+  $('#fx-gl-grip').addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const y0 = e.clientY, h0 = glEl.offsetHeight, grip = e.currentTarget;
+    grip.setPointerCapture(e.pointerId);
+    root.classList.add('fx-resizing');
+    const move = ev => {
+      const max = $('.fx-main', root).clientHeight - 120;
+      gl.h = Math.round(Math.max(140, Math.min(max > 140 ? max : 140, h0 + (y0 - ev.clientY))));
+      glEl.style.height = gl.h + 'px';
+    };
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      root.classList.remove('fx-resizing');
+      try { localStorage.setItem('fx-gl-h', String(gl.h)); } catch {}
+      st.tabs.forEach(t => t.ed?.refresh());
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up, { once: true });
   });
 
   // ═════════════════════════════════════════════════════════════════════
@@ -2871,10 +3789,12 @@ const fx = (() => {
   const tmShown = () => !tmEl.hidden;
 
   function showTerm(on = true, focus = true) {
+    if (on && glShown()) showGitLog(false);
     tmEl.hidden = !on;
     $('#fx-term').classList.toggle('on', on);
     $('#fx-term').setAttribute('aria-pressed', on ? 'true' : 'false');
     if (on && !tm.list.length) newSession('', false);
+    gitCheck();
     st.tabs.forEach(t => t.ed?.refresh());
     if (on && focus) tmCmd.focus();
     else if (!on) st.active?.ed?.focus();
@@ -2917,6 +3837,7 @@ const fx = (() => {
   const tmWhere = s => st.site + (s.cwd ? '/' + s.cwd : '');
   const tmName = s => s.num === 1 ? 'Local' : `Local (${s.num})`;
   function renderTmTabs() {
+    gitCheck();                          // after cd, or another terminal picked
     tmTabs.innerHTML = tm.list.map(s => `<div class="fx-tm-tab ${s === tm.cur ? 'on' : ''} ${s.job ? 'run' : ''}" data-id="${s.id}" `
       + `title="${esc(tmWhere(s) + (s.job ? '\nRunning: ' + s.job.cmd : ''))}">`
       + `${s.job ? '<i></i>' : ''}<span>${tmName(s)}</span>`
@@ -3061,6 +3982,7 @@ const fx = (() => {
   }
   function endJob(s) {
     s.job = null;
+    gitCheck(true);                      // the command may have been git checkout / commit / push
     renderTmTabs();
     renderStatus();
     if (s === tm.cur) renderTmInput();
@@ -3386,6 +4308,9 @@ const fx = (() => {
       { k: 'trimTrailing', l: 'Remove trailing spaces', d: 'Not on the cursor’s line, and not in Markdown', o: ON_OFF },
       { k: 'trimEofBlank', l: 'Remove blank lines at the end of the file', o: ON_OFF },
       { k: 'finalNewline', l: 'End the file with a newline', o: ON_OFF },
+    ]],
+    ['Markdown', 'doc', [
+      { k: 'mdView', l: 'Markdown files open in', d: 'The buttons at the top right switch a file; each file keeps the view you left it in', o: [['split', 'Editor and preview'], ['preview', 'Preview'], ['editor', 'Editor only']] },
     ]],
     ['Tabs', 'doc', [
       { k: 'maxTabs', l: 'Open tabs, at most', d: 'Opening one more closes the least recently used saved tab', o: [[0, 'No limit'], [5, '5'], [10, '10'], [15, '15'], [20, '20'], [30, '30']] },
