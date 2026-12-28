@@ -6,11 +6,13 @@ declare(strict_types=1);
  *
  * The login has to run on the site's own domain: WordPress sets host-only
  * auth cookies, so cookies set while answering site-manager.test never reach
- * my-site.test. So this script drops a one-shot login file into the site's
- * root and redirects the browser to it. That file deletes itself on its first
- * request, refuses to run once it is older than 60 seconds, logs in as the
- * configured admin user (falling back to the first administrator) and
- * redirects to wp-admin. No password is needed, so it keeps working after
+ * my-site.test. So this script drops a login file with a random name into the
+ * site's root and redirects the browser to it. That file works for 60 seconds,
+ * only for requests from this computer (never through a Live URL tunnel), then
+ * deletes itself (or the next click sweeps it). It logs in as the configured
+ * admin user (falling back to the first administrator) and redirects to
+ * wp-admin. It is not single-use: whatever fetched it first (a desktop-app
+ * window, a link preview) used it up and the browser got "page not found". No password is needed, so it keeps working after
  * the site's admin password is changed.
  */
 
@@ -71,12 +73,15 @@ $user  = var_export($username, true);
 
 $code = <<<PHP
 <?php
-// One-shot login created by Site Manager. Self-deletes; expires after 60 s.
-\$__vsm_fresh = (time() - (int)@filemtime(__FILE__)) < 60;
-@unlink(__FILE__);
-if (!\$__vsm_fresh) { http_response_code(410); exit('This login link has expired.'); }
-// Never through a live-URL tunnel: one-click login is for this Mac only.
-if (!empty(\$_SERVER['HTTP_CF_RAY']) || !empty(\$_SERVER['HTTP_CF_CONNECTING_IP'])) { http_response_code(403); exit; }
+// Login link created by Site Manager: works for 60 s from this computer only, then deletes itself.
+// Not deleted on the first request: a window or preview that fetched it first (the desktop
+// app's) used it up, and the browser then got "page not found".
+header('Cache-Control: no-store');
+if ((time() - (int)@filemtime(__FILE__)) >= 60) { @unlink(__FILE__); http_response_code(410); exit('This login link has expired.'); }
+// This computer only, never through a live-URL tunnel.
+\$__vsm_ip = (string)(\$_SERVER['REMOTE_ADDR'] ?? '');
+if (!empty(\$_SERVER['HTTP_CF_RAY']) || !empty(\$_SERVER['HTTP_CF_CONNECTING_IP'])
+    || !(\$__vsm_ip === '::1' || str_starts_with(\$__vsm_ip, '127.'))) { http_response_code(403); exit; }
 
 require __DIR__ . '/wp-load.php';
 
