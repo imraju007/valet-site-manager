@@ -500,7 +500,7 @@ const siteView = (() => {
     if (/^[1-8]$/.test(ev.key) && visible[+ev.key - 1]) { ev.preventDefault(); open(site, visible[+ev.key - 1].dataset.tab); return; }
     const k = ev.key.toLowerCase();
     if (k === 'o') { window.open(entry.url, '_blank', 'noopener'); }
-    else if (k === 'a' && isWp()) { window.open(entry.admin, '_blank', 'noopener'); }
+    else if (k === 'a' && isWp()) { openWpAdmin(entry.admin); }
     else if (k === 's' && typeof toggleStar === 'function') toggleStar(site);
   });
 

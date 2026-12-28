@@ -179,6 +179,8 @@
     const rows = [
       ['Site',     s.name + '.test'],
       ['Type',     s.type === 'wordpress' ? `WordPress ${wp.version || ''}` : 'Static'],
+      ['Database', s.type === 'wordpress' ? (wp.db_name || 'Included')
+                 : (r.manifest.database ? r.manifest.database.name + (r.manifest.database.file ? ` (from ${r.manifest.database.file})` : '') : 'None')],
       ['Exported', r.manifest.exported_at ? new Date(r.manifest.exported_at).toLocaleString() : '—'],
       ['Size',     fmtSize(r.size)],
       ['HTTPS',    s.ssl ? 'On' : 'Off'],

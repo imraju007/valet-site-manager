@@ -27,8 +27,11 @@ class SiteScanner
             foreach (scandir($dir) as $name) {
                 if ($name === '.' || $name === '..') continue;
                 $link = $dir . DIRECTORY_SEPARATOR . $name;
-                if (!is_link($link)) continue;
                 $real = realpath($link);
+                // Windows: Herd may link with a junction, which is_link() does not always report;
+                // a folder whose real path is elsewhere is a link all the same.
+                $isLink = is_link($link) || (IS_WINDOWS && $real !== false && strcasecmp($real, (realpath($dir) ?: $dir) . DIRECTORY_SEPARATOR . $name) !== 0);
+                if (!$isLink) continue;
                 if ($real && is_dir($real)) $results[$name] = self::projectRoot($real);
             }
             if (!empty($results)) break;
@@ -100,15 +103,17 @@ class SiteScanner
         $clean = preg_replace('/[^a-z0-9_-]/i', '', $name);
         if ($clean === '' || $clean !== $name) return false;
 
+        // A link wins over a same-named folder in the parked root: Valet / Herd
+        // look in their link folder first, so that is the folder they serve
+        // (and where one-click login must drop its file).
         $resolved = false;
         $linked   = false;
-        $path     = $root !== '' ? $root . DIRECTORY_SEPARATOR . $clean : '';
-        if ($path !== '' && is_dir($path)) {
+        foreach (self::valetSites() as $vName => $vPath) {
+            if ($vName === $clean) { $resolved = $vPath; $linked = true; break; }
+        }
+        $path = $root !== '' ? $root . DIRECTORY_SEPARATOR . $clean : '';
+        if ($resolved === false && $path !== '' && is_dir($path)) {
             $resolved = realpath($path) ?: false;
-        } else {
-            foreach (self::valetSites() as $vName => $vPath) {
-                if ($vName === $clean) { $resolved = $vPath; $linked = true; break; }
-            }
         }
 
         if ($resolved === false) return false;
@@ -156,9 +161,10 @@ class SiteScanner
 
             foreach (self::valetSites() as $vName => $vPath) {
                 if (self::isTool($vPath)) continue;
-                if (isset($entries[$vName])) {
+                if (isset($entries[$vName]) && realpath($entries[$vName]['path']) === $vPath) {
                     $entries[$vName]['linked'] = true;
                 } else {
+                    // New, or a link that shadows a same-named parked folder: Valet / Herd serve the link.
                     $type = self::detectType($vPath) ?? 'static';
                     $entries[$vName] = self::buildEntry($vName, $vPath, $type, true);
                 }

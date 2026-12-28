@@ -120,7 +120,8 @@ class LocalValetDriver extends BasicValetDriver
 
             if (str_ends_with($rel, '/')) $rel .= 'index.php';
             if (strtolower(pathinfo($rel, PATHINFO_EXTENSION)) !== 'php'
-                || !in_array(rtrim(dirname($rel), '/') ?: '/', self::PMA_PHP_DIRS, true)) {
+                // (not dirname(): on Windows dirname('/index.php') is '\', which blocked every page)
+                || !in_array(substr($rel, 0, (int)strrpos($rel, '/')) ?: '/', self::PMA_PHP_DIRS, true)) {
                 return $this->notFound($sitePath);
             }
 

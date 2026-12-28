@@ -140,6 +140,9 @@ final class Setup
 
     private static function pmaLinked(Platform $platform): bool
     {
+        // A real install where the app looks for it (on Windows the setup step's
+        // %USERPROFILE%\.phpmyadmin) — no guessing where Herd keeps its links.
+        if (vsm_pma_dir(APP_DIR) !== null) return true;
         foreach ($platform->sitesDirs() as $dir) {
             if (is_link($dir . DIRECTORY_SEPARATOR . 'phpmyadmin') || is_dir($dir . DIRECTORY_SEPARATOR . 'phpmyadmin')) return true;
         }
@@ -220,8 +223,18 @@ final class Setup
                     Write-Output 'Extracting...'
                     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
                     Expand-Archive -Force $zip $tmp
-                    Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
-                    Move-Item (Get-ChildItem $tmp | Select-Object -First 1).FullName $dst
+                    # The zip holds one folder (phpMyAdmin-<version>-all-languages) with the files.
+                    $src = Get-ChildItem $tmp -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'index.php') } | Select-Object -First 1
+                    if (-not $src) { throw 'The phpMyAdmin download has an unexpected layout (no index.php found).' }
+                    # Move-Item into an existing folder nests the download inside it
+                    # (.phpmyadmin\phpMyAdmin-...\), so the old copy must be gone first.
+                    if (Test-Path $dst) {
+                        Write-Output "Removing the old $dst"
+                        Remove-Item -Recurse -Force $dst -ErrorAction SilentlyContinue
+                        if (Test-Path $dst) { throw "Could not remove the old $dst (a file in it is in use). Stop Herd's services or close the programs using it, then retry." }
+                    }
+                    Move-Item $src.FullName $dst
+                    if (-not (Test-Path "$dst\index.php")) { throw "phpMyAdmin's files did not end up in $dst" }
                     Copy-Item "$dst\config.sample.inc.php" "$dst\config.inc.php"
                     Remove-Item -Force $zip -ErrorAction SilentlyContinue
                     Write-Output "phpMyAdmin extracted to $dst"
@@ -234,6 +247,95 @@ final class Setup
             };
         }
         return null;
+    }
+
+    // ── Manual install guides ─────────────────────────────────────────────
+
+    /**
+     * Do-it-yourself steps per item, shown in the wizard when the automatic
+     * install keeps failing. Each step: ['t' => text, 'c' => command to copy].
+     * Paths are filled in for this machine. After the steps, "Check again"
+     * runs detection, so a hand-made install is picked up ("connected").
+     */
+    public static function manual(): array
+    {
+        $helper = APP_DIR . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'setup-pma-config.php';
+
+        if (IS_MACOS) {
+            $term = 'Open Terminal and run:';
+            return [
+                'homebrew' => [
+                    ['t' => 'Open Terminal and run the official Homebrew installer. Enter your Mac password when it asks.',
+                     'c' => '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'],
+                    ['t' => 'Put brew on your PATH (Apple Silicon; Intel Macs use /usr/local/bin/brew):',
+                     'c' => 'echo \'eval "$(/opt/homebrew/bin/brew shellenv)"\' >> ~/.zprofile && eval "$(/opt/homebrew/bin/brew shellenv)"'],
+                ],
+                'php'      => [['t' => $term, 'c' => 'brew install php']],
+                'composer' => [['t' => $term, 'c' => 'brew install composer']],
+                'valet'    => [
+                    ['t' => 'Download Valet with Composer:', 'c' => 'composer global require laravel/valet'],
+                    ['t' => 'Put Composer\'s tools on your PATH:',
+                     'c' => 'echo \'export PATH="$HOME/.composer/vendor/bin:$PATH"\' >> ~/.zprofile && export PATH="$HOME/.composer/vendor/bin:$PATH"'],
+                    ['t' => 'Set Valet up (asks for your Mac password):', 'c' => 'valet install'],
+                ],
+                'mysql'    => [
+                    ['t' => $term, 'c' => 'brew install mysql && brew services start mysql'],
+                    ['t' => 'Check that it answers:', 'c' => 'mysql -u root -e "SELECT VERSION()"'],
+                ],
+                'wpcli'    => [
+                    ['t' => $term, 'c' => 'brew install wp-cli'],
+                    ['t' => 'Check it:', 'c' => 'wp --info'],
+                ],
+                'phpmyadmin' => [
+                    ['t' => 'Install phpMyAdmin:', 'c' => 'brew install phpmyadmin'],
+                    ['t' => 'Give it the settings Site Manager needs (login secret, 127.0.0.1, its panel):',
+                     'c' => 'php ' . escapeshellarg($helper) . ' "$(brew --prefix)/etc/phpmyadmin.config.inc.php"'],
+                    ['t' => 'Serve it at phpmyadmin.test:', 'c' => 'cd "$(brew --prefix)/share/phpmyadmin" && valet link phpmyadmin'],
+                    ['t' => 'Open http://phpmyadmin.test: you should see the phpMyAdmin login.'],
+                ],
+                'cloudflared' => [['t' => $term, 'c' => 'brew install cloudflared']],
+            ];
+        }
+
+        if (IS_WINDOWS) {
+            $herdBin = self::herdBinDir();
+            $pma     = SYS_HOME . '\\.phpmyadmin';
+            $ps      = 'Open PowerShell and run:';
+            return [
+                'herd' => [
+                    ['t' => 'Download Laravel Herd from https://herd.laravel.com/windows and run the installer.'],
+                    ['t' => 'Open Herd once from the Start menu and finish its first-run window (it may ask for administrator access).'],
+                    ['t' => 'Check that its command-line tools exist (should print True):', 'c' => 'Test-Path "' . $herdBin . '\\herd.bat"'],
+                ],
+                'mariadb' => [
+                    ['t' => $ps, 'c' => 'winget install --id MariaDB.Server -e'],
+                    ['t' => 'No winget? Download the Windows installer (.msi) from https://mariadb.org/download/ instead. Keep "run as a service" ticked. If you set a root password, enter it later in Site Manager → Settings → Database.'],
+                    ['t' => 'Check it (should list mysql.exe):', 'c' => 'Get-ChildItem "$env:ProgramFiles\\MariaDB*\\bin\\mysql.exe"'],
+                ],
+                'wpcli' => [
+                    ['t' => 'Download WP-CLI into Herd\'s tools folder:',
+                     'c' => 'New-Item -ItemType Directory -Force "' . $herdBin . '" | Out-Null; Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar -OutFile "' . $herdBin . '\\wp-cli.phar"'],
+                    ['t' => 'Add the wp command:', 'c' => 'Set-Content "' . $herdBin . '\\wp.bat" \'@php "%~dp0wp-cli.phar" %*\' -Encoding ascii'],
+                    ['t' => 'Check it in a new PowerShell window:', 'c' => 'wp --info'],
+                ],
+                'phpmyadmin' => [
+                    ['t' => 'Download and extract phpMyAdmin:',
+                     'c' => 'Invoke-WebRequest -UseBasicParsing https://www.phpmyadmin.net/downloads/phpMyAdmin-latest-all-languages.zip -OutFile "$env:TEMP\\pma.zip"; Expand-Archive -Force "$env:TEMP\\pma.zip" "$env:TEMP\\pma-extract"'],
+                    ['t' => 'Move the files to ' . $pma . '. The files must sit directly in that folder (' . $pma . '\\index.php), not in a phpMyAdmin-… folder inside it. Stop Herd first if an old copy cannot be removed.',
+                     'c' => 'Remove-Item -Recurse -Force "' . $pma . '" -ErrorAction SilentlyContinue; Move-Item (Get-ChildItem "$env:TEMP\\pma-extract" -Directory | Select-Object -First 1).FullName "' . $pma . '"'],
+                    ['t' => 'Check the layout (should print True):', 'c' => 'Test-Path "' . $pma . '\\index.php"'],
+                    ['t' => 'Create its config with the settings Site Manager needs:',
+                     'c' => 'Copy-Item "' . $pma . '\\config.sample.inc.php" "' . $pma . '\\config.inc.php"; php "' . $helper . '" "' . $pma . '\\config.inc.php"'],
+                    ['t' => 'Serve it at phpmyadmin.test (run inside the folder):', 'c' => 'cd "' . $pma . '"; herd link phpmyadmin'],
+                    ['t' => 'Open http://phpmyadmin.test: you should see the phpMyAdmin login.'],
+                ],
+                'cloudflared' => [
+                    ['t' => $ps, 'c' => 'winget install --id Cloudflare.cloudflared -e'],
+                    ['t' => 'No winget? Download cloudflared-windows-amd64.msi from https://github.com/cloudflare/cloudflared/releases/latest and run it.'],
+                ],
+            ];
+        }
+        return [];
     }
 
     /** PowerShell single-quoted string literal. */

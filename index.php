@@ -113,6 +113,7 @@ const SITES = <?php echo json_encode($active_entries, JSON_HEX_TAG | JSON_HEX_AM
 // archived sites still open their site page (Files, Terminal … from the Archived cards)
 const SITES_ARCHIVED = <?php echo json_encode($archived_entries, JSON_HEX_TAG | JSON_HEX_AMP); ?>;
 const CSRF_TOKEN = <?php echo json_encode($csrf); ?>;
+const IS_DESKTOP_APP = <?= IS_DESKTOP ? 'true' : 'false' ?>;
 </script>
 <?php foreach ([
   'dist/styles/js/scripts.js',

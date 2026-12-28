@@ -117,7 +117,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'ArrowLeft' && cols > 1) { e.preventDefault(); selectRow(rows[Math.max(0, i - 1)]); }
   else if (k === 'Enter' && cur) { e.preventDefault(); siteView.open(cur.dataset.site); }
   else if (k === 'o' && cur) { const s = SITES.find(x => x.name === cur.dataset.site); if (s) window.open(s.url, '_blank', 'noopener'); }
-  else if (k === 'a' && cur && cur.dataset.type === 'wordpress') { const s = SITES.find(x => x.name === cur.dataset.site); if (s) window.open(s.admin, '_blank', 'noopener'); }
+  else if (k === 'a' && cur && cur.dataset.type === 'wordpress') { const s = SITES.find(x => x.name === cur.dataset.site); if (s) openWpAdmin(s.admin); }
   else if (k === 's' && cur) toggleStar(cur.dataset.site);
   else if (k === 'Escape' && cur) selectRow(null);
 });
@@ -181,7 +181,7 @@ const cmdk = (() => {
     return [
       ['Open site page',     'chevr',    () => siteView.open(s.name)],
       ['Open in browser',    'globe',    () => window.open(s.url, '_blank', 'noopener')],
-      wp && ['WP Admin',     'shield',   () => window.open(s.admin, '_blank', 'noopener')],
+      wp && ['WP Admin',     'shield',   () => openWpAdmin(s.admin)],
       ['Files',              'file',     () => siteView.open(s.name, 'files')],
       ['Terminal',           'terminal', () => siteView.open(s.name, 'terminal')],
       wp && ['WP-CLI',       'cli',      () => siteView.open(s.name, 'terminal', { mode: 'wpcli' })],

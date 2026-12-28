@@ -221,7 +221,7 @@ $ar_h = fn($s) => htmlspecialchars((string)$s, ENT_QUOTES, 'UTF-8');
         </div>
 
         <div class="ar-opts">
-          <label class="ar-chk"><input type="checkbox" id="ar-skip-dev" checked> Leave out <code>node_modules</code> and <code>.git</code> folders</label>
+          <label class="ar-chk"><input type="checkbox" id="ar-skip-dev" checked> Leave out <code>node_modules</code>, Composer <code>vendor</code> and <code>.git</code> folders <small title="vendor/ only next to the project's composer.json; the import runs composer install. A plugin's own vendor/ stays in.">(import reinstalls <code>vendor</code>)</small></label>
           <label class="ar-chk"><input type="checkbox" id="ar-skip-cache" checked> Leave out page caches (<code>wp-content/cache</code>, <code>et-cache</code>)</label>
         </div>
 

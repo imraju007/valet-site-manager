@@ -380,13 +380,17 @@ fn create_window(app: &AppHandle, sh: &S, url: WebviewUrl, main: bool) -> tauri:
         // Links that leave the dashboard (sites, wp-admin, php.net docs, live URLs)
         // open in the normal browser, editor links (Open in PhpStorm / VS Code /
         // Cursor …) in that editor; our own pages stay in the app.
+        // One-click WP Admin (auto-login.php) always goes to the browser: in an app
+        // window its redirect to the one-shot login file was fetched there first,
+        // so the browser then got "page not found".
         .on_navigation(move |u| {
-            if is_own(&s1, u) { return true; }
+            if is_own(&s1, u) && u.path() != "/auto-login.php" { return true; }
             open_outside(&a1, u);
             false
         })
         .on_new_window(move |u, _features| {
-            if is_own(&s2, &u) && u.scheme() == "http" {
+            // New-tab links to phpMyAdmin go to the browser too, not another app window.
+            if is_own(&s2, &u) && u.scheme() == "http" && u.path() != "/auto-login.php" && !u.path().starts_with("/phpmyadmin") {
                 let (a, s) = (a2.clone(), s2.clone());
                 let _ = a2.run_on_main_thread(move || { let _ = create_window(&a, &s, WebviewUrl::External(u), false); });
             } else {

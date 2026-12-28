@@ -43,7 +43,9 @@ if ($uri === '/phpmyadmin' || str_starts_with($uri, '/phpmyadmin/')) {
     $ext = strtolower(pathinfo($file, PATHINFO_EXTENSION));
     if ($ext === 'php') {
         // front scripts only: the phpMyAdmin root and js/
-        if (!in_array(rtrim(dirname($rel), '/') ?: '/', ['/', '/js'], true)) return $notFound();
+        // (not dirname(): on Windows dirname('/index.php') is '\', which blocked every page)
+        $sub = substr($rel, 0, (int)strrpos($rel, '/'));
+        if (!in_array($sub === '' ? '/' : $sub, ['/', '/js'], true)) return $notFound();
         $_SERVER['SCRIPT_FILENAME'] = $file;
         $_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = '/phpmyadmin' . $rel;
         $_SERVER['DOCUMENT_ROOT'] = $dir;

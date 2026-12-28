@@ -9,7 +9,9 @@ declare(strict_types=1);
  *   vsm-export/manifest.json     what the site was: name, folder, path, type,
  *                                HTTPS, isolated PHP, WP version, home URL …
  *   vsm-export/sitemanager.json  this dashboard's note, tasks, archived flag
- *   vsm-export/database.sql      the whole database (WordPress sites)
+ *   vsm-export/database.sql      the whole database: WordPress via WP-CLI; any other
+ *                                site the MySQL database its config names (.env,
+ *                                DB_NAME …) or one called like the site
  *   vsm-export/snapshots/        the site's saved DB snapshots
  *   <folder>/                    the site folder, wp-config.php included
  *
@@ -31,7 +33,14 @@ final class SiteArchive
     public const EXT      = '.vsm.tar.gz';
 
     /** Folders left out with "skip developer folders". */
-    private const DEV_EXCLUDES = ['node_modules', '.git', '.DS_Store'];
+    private const DEV_EXCLUDES = ['node_modules', '.git'];
+    /**
+     * Never exported: files the operating system adds to folders by itself
+     * (macOS Finder / Spotlight / AppleDouble, Windows Explorer). Not part of
+     * any project, and not shown as "left out" (always applied).
+     */
+    private const OS_JUNK = ['.DS_Store', '._*', '.AppleDouble', '.LSOverride', '__MACOSX', '.Spotlight-V100', '.Trashes',
+                             '.fseventsd', '.TemporaryItems', '.DocumentRevisions-V100', 'Thumbs.db', 'ehthumbs.db', 'desktop.ini'];
     /** Paths inside the site left out with "skip caches" (regenerated on demand). */
     private const CACHE_EXCLUDES = ['wp-content/cache', 'wp-content/et-cache'];
 
@@ -130,7 +139,10 @@ final class SiteArchive
     /** Environment for tar & co.: the app's PATH (php-fpm may have none). */
     private static function env(): array
     {
-        return IS_WINDOWS ? (getenv() ?: []) : WpExecutor::env();
+        if (IS_WINDOWS) return getenv() ?: [];
+        // macOS tar stores each file's Mac metadata (quarantine, Finder info …) as an
+        // extra "._name" entry; on Windows / Linux those unpack as junk ._.htaccess files.
+        return ['COPYFILE_DISABLE' => '1'] + WpExecutor::env();
     }
 
     /** Run a short command. [output, exit] */
@@ -171,6 +183,143 @@ final class SiteArchive
             return [trim((string)file_get_contents($log)), (int)$code];
         } finally {
             @unlink($log);
+        }
+    }
+
+    /** Config files a non-WordPress site may name its database in (site-relative). */
+    private const DB_CONFIG_FILES = ['.env', 'config.local.php', 'config.php', 'app.php', 'config/database.php', 'config/config.php', 'includes/config.php', 'inc/config.php'];
+
+    /**
+     * The MySQL database a non-WordPress site uses: ['name' => …, 'file' => config file or null].
+     * Reads .env (DB_DATABASE) and PHP configs (define / config_default / 'DB_NAME' => …),
+     * first match wins; else a database called like the site (dashes → underscores).
+     * Only a database that exists on this server counts.
+     */
+    private static function findDatabase(Platform $p, array $conn, string $path, string $site): ?array
+    {
+        $exists = fn(string $n): bool => db_exists($p, $n, $conn['host'], $conn['user'], $conn['pass']);
+        foreach (self::DB_CONFIG_FILES as $rel) {
+            $name = self::dbNameIn($path . '/' . $rel);
+            if ($name !== null && $exists($name)) return ['name' => $name, 'file' => $rel];
+        }
+        foreach (array_unique([str_replace('-', '_', $site), $site]) as $name) {
+            if ($exists($name)) return ['name' => $name, 'file' => null];
+        }
+        return null;
+    }
+
+    /** Database name a config file sets, or null. */
+    private static function dbNameIn(string $file): ?string
+    {
+        if (!is_file($file) || filesize($file) > 262144) return null;
+        $s = (string)@file_get_contents($file);
+        if (str_ends_with($file, '.env')) {
+            if (preg_match('/^\s*DB_CONNECTION\s*=\s*["\']?(sqlite|pgsql|sqlsrv)/mi', $s)) return null;
+            return preg_match('/^\s*DB_DATABASE\s*=\s*["\']?([A-Za-z0-9_$-]+)/m', $s, $m) ? $m[1] : null;
+        }
+        // define('DB_NAME', 'x') · config_default("DB_NAME", "x") · 'DB_DATABASE' => 'x' — not in // or # comments
+        foreach (preg_split('/\R/', $s) as $line) {
+            if (preg_match('~^\s*(//|#|\*)~', $line)) continue;
+            if (preg_match('/["\']DB_(?:NAME|DATABASE)["\']\s*(?:,|=>)\s*["\']([A-Za-z0-9_$-]+)["\']/', $line, $m)) return $m[1];
+        }
+        return null;
+    }
+
+    /**
+     * Delete macOS "AppleDouble" files (._name: Finder info, quarantine, resource
+     * forks) under $dir. tar's --exclude ._* normally keeps them out; this catches
+     * any that got through (a tar that ignores it, or real ._ files in the site).
+     * Only files that start with the AppleDouble signature 00 05 16 07 are removed,
+     * never an ordinary file whose name happens to start with "._". Links are not followed.
+     */
+    private static function removeAppleDouble(string $dir): int
+    {
+        $n  = 0;
+        $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir, FilesystemIterator::SKIP_DOTS), RecursiveIteratorIterator::LEAVES_ONLY);
+        foreach ($it as $f) {
+            /** @var SplFileInfo $f */
+            if (!str_starts_with($f->getFilename(), '._') || $f->isLink() || !$f->isFile()) continue;
+            $fh = @fopen($f->getPathname(), 'rb');
+            if (!$fh) continue;
+            $head = (string)fread($fh, 4);
+            fclose($fh);
+            if ($head === "\x00\x05\x16\x07" && @unlink($f->getPathname())) $n++;
+        }
+        return $n;
+    }
+
+    /**
+     * Import a non-WordPress site's database. Keeps the original name when it is
+     * free (the site's config names it). Replace: the current database is saved as
+     * a snapshot, then emptied. Copy with the name taken: a new name, written into
+     * the config file the export found it in.
+     */
+    private static function importOtherDb(Platform $p, Database $db, array $info, string $sql, string $site, string $target,
+                                          bool $replace, array &$undo, array &$warnings): void
+    {
+        $orig = (string)($info['name'] ?? '');
+        if (!preg_match('/^[A-Za-z0-9_$-]{1,64}$/', $orig)) throw new RuntimeException('The archive has an invalid database name');
+        $c      = db_conn($db);
+        $exists = fn(string $n): bool => db_exists($p, $n, $c['host'], $c['user'], $c['pass']);
+        [$o, $code] = db_sql($p, $c, 'SELECT 1');
+        if ($code !== 0) throw new RuntimeException('Cannot reach the database server (' . $c['user'] . '@' . $c['host'] . '): ' . trim($o)
+            . ' — is MySQL / MariaDB running? Check Settings → Database.');
+
+        $name     = $orig;
+        $restores = false;   // replace: the undo restores the backup instead of dropping
+        if ($exists($orig) && $replace) {
+            $restores = true;
+            self::say("▸ Backing up the current {$orig} database");
+            $snapDir = STORAGE_DIR . '/snapshots/' . $site;
+            if (!is_dir($snapDir)) @mkdir($snapDir, 0755, true);
+            $backup = $snapDir . '/before-import-' . date('Ymd-His') . '.sql';
+            [$o, $code] = db_dump_named($p, $c, $orig, $backup);
+            if ($code !== 0) { @unlink($backup); throw new RuntimeException('Backup failed: ' . trim($o)); }
+            self::say('  ✓ saved as snapshot ' . basename($backup, '.sql'));
+            [$o, $code] = db_sql($p, $c, 'DROP DATABASE ' . db_ident($orig));
+            if ($code !== 0) throw new RuntimeException("Could not empty database {$orig}: " . trim($o));
+            $undo[] = function () use ($p, $c, $orig, $backup): void {
+                db_sql($p, $c, 'DROP DATABASE IF EXISTS ' . db_ident($orig));
+                db_sql($p, $c, 'CREATE DATABASE ' . db_ident($orig) . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+                [, $code] = db_import_named($p, $c, $orig, $backup);
+                self::say($code === 0 ? '  ↺ restored the original database' : '  ✗ could not restore the database — use snapshot ' . basename($backup, '.sql'));
+            };
+        } elseif ($exists($orig)) {
+            $base = str_replace('-', '_', $site);
+            $name = $base;
+            for ($i = 2; $exists($name); $i++) $name = $base . '_' . $i;
+        }
+
+        [$o, $code] = db_sql($p, $c, 'CREATE DATABASE ' . db_ident($name) . ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+        if ($code !== 0) throw new RuntimeException("Could not create database {$name}: " . trim($o));
+        if (!$restores) {
+            $undo[] = function () use ($p, $c, $name): void {
+                [, $code] = db_sql($p, $c, 'DROP DATABASE IF EXISTS ' . db_ident($name));
+                if ($code === 0) self::say("  ↺ dropped database {$name}");
+            };
+        }
+
+        self::say("▸ Importing database {$name} · " . self::human((int)filesize($sql)));
+        [$o, $code] = db_import_named($p, $c, $name, $sql);
+        if ($code !== 0) throw new RuntimeException('Database import failed: ' . trim($o));
+        self::say('  ✓ imported');
+
+        if ($name !== $orig) {
+            $rel  = (string)($info['file'] ?? '');
+            $file = $rel !== '' ? $target . '/' . $rel : '';
+            $cfg  = $file !== '' && is_file($file) ? (string)file_get_contents($file) : '';
+            $q    = preg_quote($orig, '/');
+            $new  = $cfg === '' ? '' : (str_ends_with($rel, '.env')
+                ? preg_replace('/^(\s*DB_DATABASE\s*=\s*["\']?)' . $q . '(?=["\']?\s*$)/m', '${1}' . $name, $cfg)
+                : preg_replace('/(["\']DB_(?:NAME|DATABASE)["\']\s*(?:,|=>)\s*["\'])' . $q . '(["\'])/', '${1}' . $name . '${2}', $cfg));
+            if ($new !== '' && $new !== $cfg && file_put_contents($file, $new) !== false) {
+                self::say("  ✓ {$orig} was taken here: database is {$name}, set in {$rel}");
+            } else {
+                $warnings[] = "Database {$orig} already exists here, so this site's database is {$name}. Point the site's config at {$name}.";
+            }
+        }
+        if ($c['user'] !== 'root' || $c['pass'] !== '' || $c['host'] !== '127.0.0.1') {
+            $warnings[] = "The database was imported as {$c['user']}@{$c['host']}. If the site's own config uses other credentials, update them.";
         }
     }
 
@@ -238,6 +387,19 @@ final class SiteArchive
                 [$o, $c] = db_export($p, $meta . '/database.sql', $path);
                 if ($c !== 0) throw new RuntimeException('Database export failed: ' . $o);
                 self::say('  ✓ database.sql · ' . self::human((int)filesize($meta . '/database.sql')));
+            } else {
+                // Any other site: the MySQL database its config names, if it exists here.
+                $conn  = db_conn($db);
+                $found = self::findDatabase($p, $conn, $path, $site);
+                if ($found === null) {
+                    self::say('  · no database found for this site (none named in its config, none called ' . str_replace('-', '_', $site) . ')');
+                } else {
+                    self::say('▸ Exporting database ' . $found['name'] . ($found['file'] ? ' (named in ' . $found['file'] . ')' : ''));
+                    [$o, $c] = db_dump_named($p, $conn, $found['name'], $meta . '/database.sql');
+                    if ($c !== 0) throw new RuntimeException('Database export failed: ' . trim($o));
+                    $manifest['database'] = $found;
+                    self::say('  ✓ database.sql · ' . self::human((int)filesize($meta . '/database.sql')));
+                }
             }
 
             // Dashboard data + saved snapshots
@@ -260,16 +422,28 @@ final class SiteArchive
             }
 
             $excl = [];
-            if (!empty($opt['skip_dev']))   $excl = array_merge($excl, self::DEV_EXCLUDES);
+            if (!empty($opt['skip_dev'])) {
+                $excl = array_merge($excl, self::DEV_EXCLUDES);
+                // Composer's vendor/ only at the project root, next to composer.json: the import
+                // runs `composer install` to get it back. A plugin's own vendor/ (WordPress plugins
+                // ship theirs and need it to run) is kept.
+                if (is_file($path . '/composer.json') && is_dir($path . '/vendor') && !Fs::isLink($path . '/vendor')) {
+                    $excl[] = $folder . '/vendor';
+                    $manifest['composer_install'] = true;
+                }
+            }
             if (!empty($opt['skip_cache'])) foreach (self::CACHE_EXCLUDES as $c) $excl[] = $folder . '/' . $c;
             $manifest['excludes'] = $excl;
             file_put_contents($meta . '/manifest.json', json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
             // manifest.json first, so readManifest() stops right away.
-            $members = [self::META_DIR . '/manifest.json', self::META_DIR . '/sitemanager.json', self::META_DIR . '/snapshots'];
-            if ($isWp) $members[] = self::META_DIR . '/database.sql';
-            $cmd = 'tar -czf ' . escapeshellarg($part);
-            foreach ($excl as $e) $cmd .= ' --exclude=' . escapeshellarg($e);
+            // Only what Site Manager reads back: no empty snapshots folder.
+            $members = [self::META_DIR . '/manifest.json', self::META_DIR . '/sitemanager.json'];
+            if (glob($meta . '/snapshots/*.sql')) $members[] = self::META_DIR . '/snapshots';
+            if (is_file($meta . '/database.sql')) $members[] = self::META_DIR . '/database.sql';
+            // macOS: no ._ metadata entries, extended attributes or ACLs — files and folders only.
+            $cmd = 'tar -czf ' . escapeshellarg($part) . (IS_MACOS ? ' --no-mac-metadata --no-xattrs --no-acls --no-fflags' : '');
+            foreach (array_merge(self::OS_JUNK, $excl) as $e) $cmd .= ' --exclude=' . escapeshellarg($e);
             $cmd .= ' -C ' . escapeshellarg($work) . ' ' . implode(' ', array_map('escapeshellarg', $members))
                   . ' -C ' . escapeshellarg($parent) . ' ' . escapeshellarg($folder);
 
@@ -369,13 +543,17 @@ final class SiteArchive
             $undo[] = fn() => Fs::remove($stage);
 
             self::say('▸ Unpacking ' . basename($archive) . ' · ' . self::human((int)filesize($archive)));
-            [$o, $c] = self::runLong('tar -xzf ' . escapeshellarg($archive) . ' -C ' . escapeshellarg($stage), $stage, 'Unpacking');
+            // --exclude ._*: Mac metadata entries in exports made before COPYFILE_DISABLE (see env()).
+            [$o, $c] = self::runLong('tar -xzf ' . escapeshellarg($archive) . ' --exclude=' . escapeshellarg('._*')
+                . ' -C ' . escapeshellarg($stage), $stage, 'Unpacking');
             if ($c !== 0) throw new RuntimeException('Unpacking failed: ' . $o);
             $meta    = $stage . '/' . self::META_DIR;
             $unpacked = $stage . '/' . $src['folder'];
             if (!is_dir($unpacked)) throw new RuntimeException('The archive has no site folder');
             if ($isWp && !is_file($meta . '/database.sql')) throw new RuntimeException('The archive has no database.sql');
             self::say('  ✓ unpacked');
+            $junk = self::removeAppleDouble($unpacked);
+            if ($junk > 0) self::say("  ✓ removed {$junk} Mac metadata file(s) (._name)");
 
             // ── Put the folder in place ──────────────────────────────────
             if ($replace) {
@@ -388,6 +566,15 @@ final class SiteArchive
             if (!@rename($unpacked, $target)) throw new RuntimeException("Cannot create {$target}");
             $undo[] = fn() => Fs::remove($target);
             self::say("  ✓ files in {$target}");
+
+            // ── Composer vendor/ (left out of the export) ────────────────
+            if (!empty($m['composer_install']) && is_file($target . '/composer.json') && !is_dir($target . '/vendor')) {
+                self::say('▸ Installing Composer packages (vendor/ was left out of the export)');
+                [$o, $c] = $p->exec('composer install --no-interaction --no-progress', $target);
+                if ($c === 0) self::say('  ✓ composer install');
+                else $warnings[] = 'Could not run composer install (' . (trim((string)strtok(trim($o), "\n")) ?: 'exit ' . $c)
+                                 . '). Run it in ' . $target . ' to restore vendor/.';
+            }
 
             $oldHost = (string)(parse_url((string)($m['wordpress']['home'] ?? ''), PHP_URL_HOST) ?: (($src['name'] ?? $name) . '.test'));
             $newHost = $name . '.test';
@@ -412,7 +599,7 @@ final class SiteArchive
 
                 // ── Database ─────────────────────────────────────────────
                 if ($reuseDb) {
-                    [$o, $c] = $p->exec('wp db reset --yes', $target);
+                    [$o, $c] = wp_db_reset($p, $target);
                     if ($c !== 0) throw new RuntimeException('Could not empty database ' . $dbName . ': ' . $o);
                     $undo[] = function () use ($p, $backup, $target, $existing, $oldDir): void {
                         // Runs before the folders are swapped back, so use whichever holds a wp-config.
@@ -421,10 +608,10 @@ final class SiteArchive
                         self::say($c === 0 ? '  ↺ restored the original database' : '  ✗ could not restore the database — use snapshot ' . basename($backup, '.sql'));
                     };
                 } else {
-                    [$o, $c] = $p->exec('wp db create', $target);
+                    [$o, $c] = wp_db_create($p, $target);
                     if ($c !== 0) throw new RuntimeException('Could not create database ' . $dbName . ': ' . $o);
                     $undo[] = function () use ($p, $target): void {
-                        [, $c] = $p->exec('wp db drop --yes', $target);
+                        [, $c] = wp_db_drop($p, $target);
                         if ($c === 0) self::say('  ↺ dropped the new database');
                     };
                 }
@@ -447,6 +634,8 @@ final class SiteArchive
 
                 $p->exec('wp cache flush', $target);
                 $p->exec('wp rewrite flush', $target);
+            } elseif (is_array($m['database'] ?? null) && is_file($meta . '/database.sql')) {
+                self::importOtherDb($p, $db, $m['database'], $meta . '/database.sql', $name, $target, $replace, $undo, $warnings);
             }
 
             // ── Valet: link, HTTPS, PHP ──────────────────────────────────

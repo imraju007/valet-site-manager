@@ -5,16 +5,27 @@ class WindowsPlatform implements Platform
 {
     // ── Config & paths ────────────────────────────────────────────────────
 
+    /** Herd's own folder: %USERPROFILE%\.config\herd (bin\ holds php.bat, herd.bat, php84\ …). */
+    private function herdDir(): string
+    {
+        return SYS_HOME . '\\.config\\herd';
+    }
+
     public function configDir(): string
     {
-        // Laravel Herd for Windows stores config at %USERPROFILE%\.config\herd
-        return SYS_HOME . '\\.config\\herd';
+        // Herd for Windows keeps Valet's structure (Sites, Nginx, Certificates,
+        // config.json) one level down, in .config\herd\config\valet. Older
+        // installs without that folder: the Herd folder itself.
+        $valet = $this->herdDir() . '\\config\\valet';
+        return is_dir($valet) ? $valet : $this->herdDir();
     }
 
     public function sitesDirs(): array
     {
         // Herd mirrors Valet's internal structure under its config dir
-        return [$this->configDir() . '\\Sites'];
+        $dirs = [$this->configDir() . '\\Sites'];
+        if (!in_array($this->herdDir() . '\\Sites', $dirs, true)) $dirs[] = $this->herdDir() . '\\Sites';
+        return $dirs;
     }
 
     public function certsDir(): string
@@ -247,12 +258,30 @@ class WindowsPlatform implements Platform
             'PATH'            => $this->composerBinDir()
                                . ';C:\\ProgramData\\herd\\bin'
                                . ";{$pf}\\PHP"
+                               . $this->mysqlBinDirs($pf)
                                . ';' . (getenv('PATH') ?: ''),
             'HOME'            => SYS_HOME,
         ]);
 
         [$out, $code] = ProcRunner::run($cmd, $cwd, $env);
         return [str_replace("\r\n", "\n", $out), $code];
+    }
+
+    /**
+     * ";<bin>" for each MariaDB / MySQL server install, newest first, so `mysql`
+     * and `mysqldump` are found by name (their installers do not always add
+     * themselves to PATH). By name, not by full path: "C:\Program Files\…"
+     * unquoted is what breaks WP-CLI's own MySQL calls.
+     */
+    private function mysqlBinDirs(string $pf): string
+    {
+        static $dirs = null;
+        if ($dirs === null) {
+            $found = array_merge(glob($pf . '\\MariaDB*\\bin', GLOB_ONLYDIR) ?: [], glob($pf . '\\MySQL\\MySQL Server*\\bin', GLOB_ONLYDIR) ?: []);
+            natsort($found);
+            $dirs = implode('', array_map(fn($d) => ';' . $d, array_reverse($found)));
+        }
+        return $dirs;
     }
 
     public function needsSudoPassword(): bool
@@ -265,7 +294,7 @@ class WindowsPlatform implements Platform
     public function availablePhp(): array
     {
         $out = [];
-        foreach (glob($this->configDir() . '\\bin\\php[0-9]*', GLOB_ONLYDIR) ?: [] as $p) {
+        foreach (glob($this->herdDir() . '\\bin\\php[0-9]*', GLOB_ONLYDIR) ?: [] as $p) {
             if (preg_match('/^php(\d)(\d+)$/', basename($p), $m)) {
                 $v = $m[1] . '.' . $m[2];
                 $out[$v] = ['id' => $v, 'label' => $v];

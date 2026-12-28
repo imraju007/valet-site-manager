@@ -16,8 +16,25 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/app.php';
 
-$fail = static function (string $msg, int $code = 404): never {
+// ?json=1 (the desktop app): answer {ok, url} instead of redirecting, so the
+// dashboard hands the login URL straight to the browser. Opened in an app window,
+// the redirect target was fetched there first, using up the one-shot file before
+// the browser got it ("page not found"). Needs the dashboard's CSRF token.
+$json = isset($_GET['json']);
+if ($json) {
+    header('Content-Type: application/json');
+    header('Cache-Control: no-store');
+    if (session_status() === PHP_SESSION_NONE) session_start();
+    $tok = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    if (!isset($_SESSION['csrf']) || !hash_equals($_SESSION['csrf'], $tok)) {
+        http_response_code(403);
+        exit(json_encode(['ok' => false, 'error' => 'Invalid CSRF token']));
+    }
+}
+
+$fail = static function (string $msg, int $code = 404) use ($json): never {
     http_response_code($code);
+    if ($json) exit(json_encode(['ok' => false, 'error' => $msg]));
     $m = htmlspecialchars($msg, ENT_QUOTES, 'UTF-8');
     echo "<!doctype html><meta charset=utf-8><title>WP Admin login</title>"
        . "<body style=\"font:15px system-ui;display:grid;place-items:center;min-height:90vh;background:#ecedeb;color:#1c1d1b\">"
@@ -35,6 +52,7 @@ if ($entry === null || $entry['type'] !== 'wordpress') {
 
 $path = $entry['path'];
 if (!file_exists($path . '/wp-load.php')) {
+    if ($json) exit(json_encode(['ok' => true, 'url' => $entry['url'] . '/wp-login.php']));
     header('Location: ' . $entry['url'] . '/wp-login.php');
     exit;
 }
@@ -80,6 +98,7 @@ if (@file_put_contents($path . '/' . $name, $code) === false) {
     $fail('Could not write the login file into the site folder.', 500);
 }
 
+if ($json) exit(json_encode(['ok' => true, 'url' => $entry['url'] . '/' . $name]));
 header('Cache-Control: no-store');
 header('Location: ' . $entry['url'] . '/' . $name);
 exit;

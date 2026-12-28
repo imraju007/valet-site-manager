@@ -457,3 +457,61 @@ body.setup-page {
     .su-os,
     .su-apps { grid-template-columns: 1fr }
 }
+
+/* Manual install panel: shown under a failed item (auto-opens on the 2nd failure) */
+.su-q-fail .su-btn-ghost + .su-btn-ghost { margin-left: -4px }
+.su-man {
+    margin: -2px 0 4px;
+    padding: 14px 16px 16px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, .025);
+    border: 1px dashed color-mix(in oklab, var(--red) 35%, var(--glass-bd));
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 12.5px;
+    color: var(--txt);
+}
+.su-man-h { display: flex; flex-direction: column; gap: 4px; line-height: 1.5 }
+.su-man-h > b { color: var(--txtb); font-size: 13px }
+.su-man-h b { color: var(--txtb) }
+.su-man-steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px }
+.su-man-steps > li { padding-left: 4px; line-height: 1.5 }
+.su-man-steps > li::marker { color: var(--txtm); font-weight: 600 }
+.su-man-t { display: block; color: var(--txts) }
+.su-man-cmd {
+    margin-top: 6px;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+    border-radius: 8px;
+    background: rgba(0, 0, 0, .42);
+    border: 1px solid var(--glass-bd);
+}
+[data-theme="light"] .su-man-cmd { background: rgba(20, 22, 26, .86) }
+.su-man-cmd code {
+    flex: 1;
+    padding: 0;
+    background: none;
+    border: 0;
+    min-width: 0;
+    color: #c9ced6;
+    font: 400 11.5px/1.6 'JetBrains Mono', monospace;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: all;
+}
+.su-man-copy {
+    flex-shrink: 0;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    color: #9aa0aa;
+    background: rgba(255, 255, 255, .06);
+}
+.su-man-copy:hover { color: #fff; background: rgba(255, 255, 255, .14) }
+.su-man-f { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+.su-man-msg { color: var(--red); font-size: 12px }

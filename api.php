@@ -377,7 +377,7 @@ switch ($action) {
         // other than "already gone", stop: deleting wp-config.php would
         // orphan the database with no record of its name.
         if (file_exists($path . '/wp-config.php')) {
-            [$dbOut, $dbCode] = $platform->exec('wp db drop --yes', $path);
+            [$dbOut, $dbCode] = wp_db_drop($platform, $path);
             $gone = $dbCode !== 0 && preg_match("/Unknown database|doesn't exist|database exists/i", $dbOut);
             $steps[] = ['label' => 'Drop database', 'ok' => $dbCode === 0 || $gone, 'cmd' => 'wp db drop --yes', 'output' => trim($dbOut)];
             if ($dbCode !== 0 && !$gone) {
@@ -447,7 +447,7 @@ switch ($action) {
         $dbCreated = false;
         $rollback  = function (string $error) use (&$steps, &$dbCreated, $platform, $sitePath, $step): never {
             if ($dbCreated) {
-                [$o, $c] = $platform->exec('wp db drop --yes', $sitePath);
+                [$o, $c] = wp_db_drop($platform, $sitePath);
                 $step('Rollback: drop database', $c === 0, 'wp db drop --yes', $o);
             }
             $removed = Fs::remove($sitePath);
@@ -533,7 +533,7 @@ switch ($action) {
         $step('Create wp-config.php', $code === 0, 'wp config create --dbname=' . $dbName . ' …', $out);
         if ($code !== 0) $rollback('Config failed');
 
-        [$out, $code] = $platform->exec('wp db create', $sitePath);
+        [$out, $code] = wp_db_create($platform, $sitePath);
         $step('Create database', $code === 0, 'wp db create', $out);
         if ($code !== 0) $rollback('DB creation failed');
         $dbCreated = true;
@@ -672,7 +672,7 @@ switch ($action) {
         // The version Valet serves the site with (isolation-aware), not the CLI's.
         $phpVer   = $platform->sitePhp(basename($path))
                  ?? $platform->exec('php -r "echo PHP_MAJOR_VERSION.\'.\'.PHP_MINOR_VERSION;"', $path)[0];
-        [$dbSize] = $platform->exec('wp db size --size_format=mb', $path);
+        $dbSize   = wp_db_size_mb($platform, $path);
         [$theme]  = $platform->exec('wp theme list --status=active --field=name', $path);
         [$blog]   = $platform->exec('wp option get blogname', $path);
         [$plOut]  = $platform->exec('wp plugin list --status=active --field=name', $path);
@@ -882,7 +882,7 @@ switch ($action) {
         $rollback  = function (string $error) use (&$steps, &$dbCreated, &$tmpDump, $platform, $dstPath, $step): never {
             if ($tmpDump !== '') @unlink($tmpDump);
             if ($dbCreated) {
-                [$o, $c] = $platform->exec('wp db drop --yes', $dstPath);
+                [$o, $c] = wp_db_drop($platform, $dstPath);
                 $step('Rollback: drop clone database', $c === 0, 'wp db drop --yes', $o);
             }
             $removed = Fs::remove($dstPath);
@@ -917,13 +917,12 @@ switch ($action) {
             }
 
             // Refuse to import into a database that already exists.
-            [, $exists] = $platform->exec('wp db query "SELECT 1" --skip-column-names', $dstPath);
-            if ($exists === 0) {
+            if (wp_db_exists($platform, $dstPath)) {
                 $step('Check database name', false, '', "Database {$dbName} already exists");
                 $rollback("Database {$dbName} already exists — pick another name or drop it first");
             }
 
-            [$out, $code] = $platform->exec('wp db create', $dstPath);
+            [$out, $code] = wp_db_create($platform, $dstPath);
             $step('Create database ' . $dbName, $code === 0, 'wp db create', $out);
             if ($code !== 0) $rollback('DB create failed');
             $dbCreated = true;
@@ -1116,6 +1115,7 @@ switch ($action) {
             'os'           => $os,
             'catalog'      => Setup::catalog($os),
             'status'       => Setup::detect($platform),
+            'manual'       => Setup::manual(),
             'needs_sudo'   => !IS_WINDOWS && $platform->needsSudoPassword(),
             'sites_root'   => Setup::sitesRoot(),
             'root_warning' => Setup::sitesRootWarning(),

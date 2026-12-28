@@ -38,7 +38,20 @@
     queue: [],           // [{ id, label, state, note }]
     running: false,
     logOpen: true,
+    fails: {},           // id → failed automatic installs (manual steps open from the 2nd)
   };
+
+  /** Copy text; works on plain http (no navigator.clipboard there). */
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(() => true, () => false);
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;opacity:0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    return Promise.resolve(ok);
+  }
 
   // ── Navigation ─────────────────────────────────────────────────────────
   function go(step) {
@@ -174,6 +187,30 @@
 
   const STATE_TXT = { wait: 'Waiting', run: 'Installing…', user: 'Waiting for you', ok: 'Done', fail: 'Failed', skip: 'Skipped' };
 
+  const manualSteps = id => st.data?.manual?.[id] ?? [];
+
+  /** "Do it yourself" panel under a failed item: steps + Check again. */
+  function manualPanel(q) {
+    const steps = manualSteps(q.id);
+    const n = st.fails[q.id] || 0;
+    return `
+      <li class="su-man" data-man="${q.id}">
+        <div class="su-man-h">
+          <b>Install ${esc(q.label)} by hand</b>
+          <span>${n >= 2 ? `The automatic install failed ${n} times. ` : ''}Do these steps yourself, then click <b>Check again</b>. Site Manager connects to it as soon as it finds it.</span>
+        </div>
+        <ol class="su-man-steps">${steps.map(s => `
+          <li><span class="su-man-t">${esc(s.t)}</span>${s.c ? `
+            <span class="su-man-cmd"><code>${esc(s.c)}</code><button class="su-man-copy" type="button" data-copy="${esc(s.c)}" title="Copy" aria-label="Copy command"><svg width="13" height="13"><use href="#i-copy"/></svg></button></span>` : ''}
+          </li>`).join('')}
+        </ol>
+        <div class="su-man-f">
+          <button class="pill su-btn-sm" type="button" data-check="${q.id}">Check again</button>
+          <span class="su-man-msg" data-msg="${q.id}"></span>
+        </div>
+      </li>`;
+  }
+
   function renderQueue() {
     $('#su-queue').innerHTML = st.queue.map(q => `
       <li class="su-q su-q-${q.state}">
@@ -183,12 +220,42 @@
           (q.state === 'run' || q.state === 'user') ? '<span class="su-spin"></span>' : '<i></i>'}</span>
         <span class="su-q-label">${esc(q.label)}</span>
         <span class="su-q-state">${esc(q.note || STATE_TXT[q.state])}</span>
+        ${q.state === 'fail' && manualSteps(q.id).length ? `<button class="su-btn-ghost su-btn-sm" data-man-toggle="${q.id}" type="button">${q.man ? 'Hide manual steps' : 'Manual steps'}</button>` : ''}
         ${q.state === 'fail' ? `<button class="su-btn-ghost su-btn-sm" data-skip="${q.id}" type="button">Skip</button>` : ''}
-      </li>`).join('');
+      </li>${q.state === 'fail' && q.man && manualSteps(q.id).length ? manualPanel(q) : ''}`).join('');
     $$('[data-skip]').forEach(b => b.addEventListener('click', () => {
       const q = st.queue.find(x => x.id === b.dataset.skip);
-      if (q) { q.state = 'skip'; q.note = ''; renderQueue(); runQueue(); }
+      if (q) { q.state = 'skip'; q.note = ''; q.man = false; renderQueue(); runQueue(); }
     }));
+    $$('[data-man-toggle]').forEach(b => b.addEventListener('click', () => {
+      const q = st.queue.find(x => x.id === b.dataset.manToggle);
+      if (q) { q.man = !q.man; renderQueue(); }
+    }));
+    $$('.su-man-copy').forEach(b => b.addEventListener('click', async () => {
+      const ok = await copyText(b.dataset.copy);
+      toast(ok ? 'Command copied' : 'Could not copy — select the text instead', ok ? 'ok' : 'err');
+    }));
+    $$('[data-check]').forEach(b => b.addEventListener('click', () => checkManual(b.dataset.check, b)));
+  }
+
+  /** After a manual install: detect again and, if found, mark it connected and carry on. */
+  async function checkManual(id, btn) {
+    const q = st.queue.find(x => x.id === id);
+    if (!q || st.running) return;
+    btn.disabled = true; btn.textContent = 'Checking…';
+    const found = (await detect()) && status(id).installed;
+    if (!found) {
+      btn.disabled = false; btn.textContent = 'Check again';
+      const msg = $(`[data-msg="${id}"]`);
+      if (msg) msg.textContent = 'Not found yet. Finish every step (the last one opens it), then check again.';
+      return;
+    }
+    q.state = 'ok'; q.note = 'Connected'; q.man = false;
+    delete st.fails[id];
+    renderQueue();
+    toast(`${q.label} found and connected`);
+    // Carry on with the rest of the queue (or show "All installed").
+    runQueue();
   }
 
   function setLog(title, text) {
@@ -230,7 +297,7 @@
   async function runStep(q) {
     q.state = 'run'; q.note = ''; renderQueue();
     const r = await api('setup_run', { step: q.id, sudo_pass: $('#su-sudo-pass').value });
-    if (!r.ok) { q.state = 'fail'; q.note = r.error || 'Could not start'; renderQueue(); return false; }
+    if (!r.ok) { failStep(q, r.error || 'Could not start'); return false; }
 
     if (r.terminal) {
       // Homebrew: the installer runs in Terminal; wait for brew to appear.
@@ -249,10 +316,17 @@
     const res = await waitJob(r.job, q.label, q);
     await detect();
     if (res.exit_code === 0 && status(q.id).installed) { q.state = 'ok'; renderQueue(); return true; }
-    q.state = 'fail';
-    q.note = res.exit_code === 0 ? 'Finished, but not detected' : `Exit code ${res.exit_code}`;
-    renderQueue();
+    failStep(q, res.exit_code === 0 ? 'Finished, but not detected' : `Exit code ${res.exit_code}`);
     return false;
+  }
+
+  /** A failed automatic install; from the 2nd failure the manual steps open by themselves. */
+  function failStep(q, note) {
+    st.fails[q.id] = (st.fails[q.id] || 0) + 1;
+    q.state = 'fail';
+    q.note = note;
+    if (st.fails[q.id] >= 2 && manualSteps(q.id).length) q.man = true;
+    renderQueue();
   }
 
   async function runQueue() {
@@ -273,7 +347,10 @@
 
     if (failed) {
       $('#su-install').textContent = 'Retry';
-      toast('An install step failed — check the output, then retry or skip it', 'err');
+      const f = st.queue.find(q => q.state === 'fail');
+      toast(f && f.man
+        ? `${f.label} failed again — follow the manual steps below, then click Check again`
+        : 'An install step failed — check the output, then retry, skip it or open the manual steps', 'err');
     } else {
       $('#su-install').textContent = 'Continue';
       $('#su-install-h').textContent = 'All installed';
