@@ -38,7 +38,7 @@
     queue: [],           // [{ id, label, state, note }]
     running: false,
     logOpen: true,
-    fails: {},           // id → failed automatic installs (manual steps open from the 2nd)
+    fails: {},           // id → failed automatic installs (manual steps open on the 1st)
   };
 
   /** Copy text; works on plain http (no navigator.clipboard there). */
@@ -189,15 +189,18 @@
 
   const manualSteps = id => st.data?.manual?.[id] ?? [];
 
-  /** "Do it yourself" panel under a failed item: steps + Check again. */
-  function manualPanel(q) {
-    const steps = manualSteps(q.id);
-    const n = st.fails[q.id] || 0;
+  /**
+   * "Do it yourself" panel: steps + Sync with Site Manager. Under a failed
+   * install item (an <li>), or under the Start step (id 'start', a <div>).
+   */
+  function manualPanel(id, title, tag = 'li') {
+    const steps = manualSteps(id);
+    const n = st.fails[id] || 0;
     return `
-      <li class="su-man" data-man="${q.id}">
+      <${tag} class="su-man" data-man="${id}">
         <div class="su-man-h">
-          <b>Install ${esc(q.label)} by hand</b>
-          <span>${n >= 2 ? `The automatic install failed ${n} times. ` : ''}Do these steps yourself, then click <b>Check again</b>. Site Manager connects to it as soon as it finds it.</span>
+          <b>${esc(title)}</b>
+          <span>The automatic ${id === 'start' ? 'start' : 'install'} did not work${n >= 2 ? ` (${n} tries)` : ''}. Do these steps yourself, then click <b>Sync with Site Manager</b>. It connects as soon as it finds ${id === 'start' ? 'the parked folder' : 'it'}.</span>
         </div>
         <ol class="su-man-steps">${steps.map(s => `
           <li><span class="su-man-t">${esc(s.t)}</span>${s.c ? `
@@ -205,10 +208,19 @@
           </li>`).join('')}
         </ol>
         <div class="su-man-f">
-          <button class="pill su-btn-sm" type="button" data-check="${q.id}">Check again</button>
-          <span class="su-man-msg" data-msg="${q.id}"></span>
+          <button class="pill su-btn-sm" type="button" data-check="${id}">Sync with Site Manager</button>
+          <span class="su-man-msg" data-msg="${id}"></span>
         </div>
-      </li>`;
+      </${tag}>`;
+  }
+
+  function bindManual(scope) {
+    scope.querySelectorAll('.su-man-copy').forEach(b => b.addEventListener('click', async () => {
+      const ok = await copyText(b.dataset.copy);
+      toast(ok ? 'Command copied' : 'Could not copy — select the text instead', ok ? 'ok' : 'err');
+    }));
+    scope.querySelectorAll('[data-check]').forEach(b => b.addEventListener('click', () =>
+      b.dataset.check === 'start' ? syncStart(b) : checkManual(b.dataset.check, b)));
   }
 
   function renderQueue() {
@@ -222,7 +234,7 @@
         <span class="su-q-state">${esc(q.note || STATE_TXT[q.state])}</span>
         ${q.state === 'fail' && manualSteps(q.id).length ? `<button class="su-btn-ghost su-btn-sm" data-man-toggle="${q.id}" type="button">${q.man ? 'Hide manual steps' : 'Manual steps'}</button>` : ''}
         ${q.state === 'fail' ? `<button class="su-btn-ghost su-btn-sm" data-skip="${q.id}" type="button">Skip</button>` : ''}
-      </li>${q.state === 'fail' && q.man && manualSteps(q.id).length ? manualPanel(q) : ''}`).join('');
+      </li>${q.state === 'fail' && q.man && manualSteps(q.id).length ? manualPanel(q.id, `Install ${q.label} by hand`) : ''}`).join('');
     $$('[data-skip]').forEach(b => b.addEventListener('click', () => {
       const q = st.queue.find(x => x.id === b.dataset.skip);
       if (q) { q.state = 'skip'; q.note = ''; q.man = false; renderQueue(); runQueue(); }
@@ -231,23 +243,19 @@
       const q = st.queue.find(x => x.id === b.dataset.manToggle);
       if (q) { q.man = !q.man; renderQueue(); }
     }));
-    $$('.su-man-copy').forEach(b => b.addEventListener('click', async () => {
-      const ok = await copyText(b.dataset.copy);
-      toast(ok ? 'Command copied' : 'Could not copy — select the text instead', ok ? 'ok' : 'err');
-    }));
-    $$('[data-check]').forEach(b => b.addEventListener('click', () => checkManual(b.dataset.check, b)));
+    bindManual($('#su-queue'));
   }
 
   /** After a manual install: detect again and, if found, mark it connected and carry on. */
   async function checkManual(id, btn) {
     const q = st.queue.find(x => x.id === id);
     if (!q || st.running) return;
-    btn.disabled = true; btn.textContent = 'Checking…';
+    btn.disabled = true; btn.textContent = 'Syncing…';
     const found = (await detect()) && status(id).installed;
     if (!found) {
-      btn.disabled = false; btn.textContent = 'Check again';
+      btn.disabled = false; btn.textContent = 'Sync with Site Manager';
       const msg = $(`[data-msg="${id}"]`);
-      if (msg) msg.textContent = 'Not found yet. Finish every step (the last one opens it), then check again.';
+      if (msg) msg.textContent = `${q.label} was not found yet. Finish every step, then sync again.`;
       return;
     }
     q.state = 'ok'; q.note = 'Connected'; q.man = false;
@@ -320,13 +328,14 @@
     return false;
   }
 
-  /** A failed automatic install; from the 2nd failure the manual steps open by themselves. */
+  /** A failed automatic install: the manual steps open right away. */
   function failStep(q, note) {
     st.fails[q.id] = (st.fails[q.id] || 0) + 1;
     q.state = 'fail';
     q.note = note;
-    if (st.fails[q.id] >= 2 && manualSteps(q.id).length) q.man = true;
+    if (manualSteps(q.id).length) q.man = true;
     renderQueue();
+    $(`[data-man="${q.id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   async function runQueue() {
@@ -338,6 +347,8 @@
     let failed = false;
     for (const q of st.queue) {
       if (q.state === 'ok' || q.state === 'skip') continue;
+      // Already set up by hand (found by the last detection): connect it, don't reinstall.
+      if (status(q.id).installed) { q.state = 'ok'; q.note = 'Connected'; renderQueue(); continue; }
       if (!(await runStep(q))) { failed = true; break; }
     }
 
@@ -349,8 +360,8 @@
       $('#su-install').textContent = 'Retry';
       const f = st.queue.find(q => q.state === 'fail');
       toast(f && f.man
-        ? `${f.label} failed again — follow the manual steps below, then click Check again`
-        : 'An install step failed — check the output, then retry, skip it or open the manual steps', 'err');
+        ? `${f.label} could not be installed automatically. Do the manual steps, then click Sync with Site Manager`
+        : 'An install step failed. Check the output, then retry or skip it', 'err');
     } else {
       $('#su-install').textContent = 'Continue';
       $('#su-install-h').textContent = 'All installed';
@@ -400,16 +411,44 @@
     }
     if (res.exit_code !== 0) {
       btn.disabled = false; btn.textContent = 'Try again';
-      toast('Starting failed — see the output', 'err');
+      st.fails.start = (st.fails.start || 0) + 1;
+      showStartManual();
+      toast('Starting failed. Do the manual steps, then click Sync with Site Manager', 'err');
       return;
     }
+    await finishSetup(btn);
+  });
 
+  /** Start failed: show how to park the folder by hand. */
+  function showStartManual() {
+    const box = $('#su-start-man');
+    if (!manualSteps('start').length) return;
+    box.innerHTML = manualPanel('start', 'Start Site Manager by hand', 'div');
+    box.hidden = false;
+    bindManual(box);
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  /** After parking by hand: check the folder is parked, then finish and open the dashboard. */
+  async function syncStart(btn) {
+    btn.disabled = true; btn.textContent = 'Syncing…';
+    const msg = $('[data-msg="start"]');
+    if (!(await detect()) || !st.data.parked) {
+      btn.disabled = false; btn.textContent = 'Sync with Site Manager';
+      if (msg) msg.textContent = `${st.data?.sites_root || 'The sites folder'} is not parked yet. Run the park step, then sync again.`;
+      return;
+    }
+    if (msg) { msg.textContent = 'Parked. Opening the dashboard…'; msg.classList.add('ok'); }
+    await finishSetup(btn);
+  }
+
+  async function finishSetup(btn) {
     const f = await api('setup_finish', {});
     if (!f.ok) { btn.disabled = false; btn.textContent = 'Try again'; toast(f.error || 'Could not save', 'err'); return; }
     btn.textContent = 'Opening…';
     // Served by the bootstrap server (127.0.0.1:port)? Move to the .test URL.
     location.href = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? f.dashboard_url : './';
-  });
+  }
 
   // ── Skip ───────────────────────────────────────────────────────────────
   let skipArmed = false;

@@ -162,6 +162,7 @@ foreach ($css_m[1] as $css_rel): ?>
       <p class="su-warn" id="su-root-warn" hidden></p>
 
       <pre class="su-log" id="su-start-log" hidden></pre>
+      <div id="su-start-man" hidden></div>
 
       <div class="su-actions">
         <button class="su-btn-ghost" data-back="3" type="button">Back</button>

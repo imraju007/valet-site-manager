@@ -1116,6 +1116,7 @@ switch ($action) {
             'catalog'      => Setup::catalog($os),
             'status'       => Setup::detect($platform),
             'manual'       => Setup::manual(),
+            'parked'       => Setup::isParked($platform),
             'needs_sudo'   => !IS_WINDOWS && $platform->needsSudoPassword(),
             'sites_root'   => Setup::sitesRoot(),
             'root_warning' => Setup::sitesRootWarning(),

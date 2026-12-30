@@ -317,6 +317,45 @@ fn restart_php(app: AppHandle, sh: S) {
     });
 }
 
+/// A check for PHP is running (the first-run page asks every few seconds).
+static CHECKING: AtomicBool = AtomicBool::new(false);
+
+/// Buttons of the first-run page (loading/setup.html), sent as vsm://<action>.
+fn setup_action(app: &AppHandle, sh: &S, action: &str) {
+    match action {
+        "download" => {
+            let url = if cfg!(windows) { "https://herd.laravel.com/windows" } else { "https://herd.laravel.com" };
+            if let Ok(u) = Url::parse(url) { open_outside(app, &u); }
+        }
+        "quit" => app.exit(0),
+        "check" => {
+            if sh.php.lock().unwrap().is_some() || CHECKING.swap(true, Ordering::SeqCst) { return; }
+            let (app, sh) = (app.clone(), sh.clone());
+            std::thread::spawn(move || {
+                let page = |js: String| if let Some(w) = app.get_webview_window("main") { let _ = w.eval(js.as_str()); };
+                let (bin, tried) = find_php();
+                if bin.is_none() {
+                    page(format!("window.vsmStill && vsmStill({})", serde_json::to_string(&tried).unwrap_or_else(|_| "[]".into())));
+                } else {
+                    page("window.vsmStarting && vsmStarting()".into());
+                    match start_php(&app, &sh).and_then(|_| wait_for_server(&sh, 15_000)) {
+                        Ok(()) => if let (Some(w), Ok(u)) = (app.get_webview_window("main"), Url::parse(&format!("{}/", sh.base()))) {
+                            let _ = w.navigate(u);
+                        },
+                        Err(e) => {
+                            stop_php(&sh);
+                            let msg = format!("PHP was found but did not start: {}", e.lines().next().unwrap_or(""));
+                            page(format!("window.vsmError && vsmError({})", serde_json::to_string(&msg).unwrap_or_else(|_| "''".into())));
+                        }
+                    }
+                }
+                CHECKING.store(false, Ordering::SeqCst);
+            });
+        }
+        _ => {}
+    }
+}
+
 /// Error box, stop PHP, exit. Safe from any thread.
 fn fatal(app: &AppHandle, sh: &S, title: &str, detail: &str) {
     if sh.quitting.swap(true, Ordering::SeqCst) { return; }
@@ -384,6 +423,8 @@ fn create_window(app: &AppHandle, sh: &S, url: WebviewUrl, main: bool) -> tauri:
         // window its redirect to the one-shot login file was fetched there first,
         // so the browser then got "page not found".
         .on_navigation(move |u| {
+            // vsm://check | download | quit: buttons of the first-run page (loading/setup.html)
+            if u.scheme() == "vsm" { setup_action(&a1, &s1, u.host_str().unwrap_or("")); return false; }
             if is_own(&s1, u) && u.path() != "/auto-login.php" { return true; }
             open_outside(&a1, u);
             false
@@ -577,6 +618,12 @@ fn main() {
             let port = pick_port(&sh);
             sh.port.store(port, Ordering::SeqCst);
             sh.write_state(json!({ "port": port }));
+            // No PHP yet (first run before Herd / Valet): a page with the steps that keeps
+            // checking and opens the dashboard once PHP appears, instead of an error box.
+            if find_php().0.is_none() {
+                create_window(&handle, &sh, WebviewUrl::App("setup.html".into()), true)?;
+                return Ok(());
+            }
             if let Err(e) = start_php(&handle, &sh) {
                 fatal(&handle, &sh, "Site Manager could not start.", &e);
                 return Ok(());

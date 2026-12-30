@@ -252,10 +252,10 @@ final class Setup
     // ── Manual install guides ─────────────────────────────────────────────
 
     /**
-     * Do-it-yourself steps per item, shown in the wizard when the automatic
-     * install keeps failing. Each step: ['t' => text, 'c' => command to copy].
-     * Paths are filled in for this machine. After the steps, "Check again"
-     * runs detection, so a hand-made install is picked up ("connected").
+     * Do-it-yourself steps per item (and 'start': parking the sites folder),
+     * shown in the wizard as soon as an automatic install fails. Each step: ['t' => text, 'c' => command to copy].
+     * Paths are filled in for this machine. After the steps, "Sync with
+     * Site Manager" runs detection, so a hand-made install is picked up ("connected").
      */
     public static function manual(): array
     {
@@ -294,6 +294,11 @@ final class Setup
                     ['t' => 'Open http://phpmyadmin.test: you should see the phpMyAdmin login.'],
                 ],
                 'cloudflared' => [['t' => $term, 'c' => 'brew install cloudflared']],
+                'start'    => [
+                    ['t' => 'Park your sites folder, so every folder in it gets a .test address:',
+                     'c' => 'cd ' . escapeshellarg(self::sitesRoot()) . ' && valet park'],
+                    ['t' => 'Start the database (skip this if you did not install MySQL):', 'c' => 'brew services start mysql'],
+                ],
             ];
         }
 
@@ -332,6 +337,11 @@ final class Setup
                 'cloudflared' => [
                     ['t' => $ps, 'c' => 'winget install --id Cloudflare.cloudflared -e'],
                     ['t' => 'No winget? Download cloudflared-windows-amd64.msi from https://github.com/cloudflare/cloudflared/releases/latest and run it.'],
+                ],
+                'start' => [
+                    ['t' => 'Park your sites folder, so every folder in it gets a .test address. ' . $ps,
+                     'c' => 'cd "' . self::sitesRoot() . '"; herd park'],
+                    ['t' => 'Or open Herd → General → Herd Paths and add ' . self::sitesRoot() . '.'],
                 ],
             ];
         }
@@ -408,6 +418,18 @@ final class Setup
     public static function sitesRoot(): string
     {
         return SITES_ROOT !== '' ? SITES_ROOT : dirname(APP_DIR);
+    }
+
+    /** Is the sites folder parked (listed in Valet's / Herd's config.json "paths")? */
+    public static function isParked(Platform $platform): bool
+    {
+        $cfg  = json_decode((string)@file_get_contents($platform->valetConfigFile()), true);
+        $norm = static fn(string $p): string => rtrim(str_replace('\\', '/', $p), '/');
+        $root = $norm(self::sitesRoot());
+        foreach ((array)($cfg['paths'] ?? []) as $p) {
+            if (is_string($p) && strcasecmp($norm($p), $root) === 0) return true;
+        }
+        return false;
     }
 
     /** Parent folders that should not become the sites folder. */

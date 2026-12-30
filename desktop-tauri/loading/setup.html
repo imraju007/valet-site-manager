@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Manager</title>
+<!--
+  First-run screen when no PHP is found (main.rs → setup()). Talks to the shell
+  through vsm:// links the window intercepts: vsm://check (look for PHP again and
+  open the dashboard when found), vsm://download, vsm://quit. The shell answers
+  with vsmStill(tried) / vsmStarting() / vsmError(msg).
+-->
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #eef0ee; --card: #ffffff; --bd: rgba(17, 18, 16, .10); --fg: #1c1d1b; --mut: #6b6e76;
+    --acc: #0b8a9e; --acc-bg: rgba(11, 138, 158, .10); --ink: #1c1d1b; --ink-fg: #ffffff;
+    --code: #f3f4f2; --ok: #15803d; --err: #c2410c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0b0d12; --card: #13161d; --bd: rgba(255, 255, 255, .09); --fg: #e6e8ec; --mut: #8b93a3;
+      --acc: #22d3ee; --acc-bg: rgba(34, 211, 238, .10); --ink: #e6e8ec; --ink-fg: #0b0d12;
+      --code: #0b0d12; --ok: #4ade80; --err: #fb923c;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh; background: var(--bg); color: var(--fg);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    display: grid; place-items: center; padding: 24px;
+  }
+  .card {
+    width: min(560px, 100%); background: var(--card); border: 1px solid var(--bd);
+    border-radius: 16px; padding: 32px 32px 24px; box-shadow: 0 20px 60px -30px rgba(0, 0, 0, .35);
+  }
+  .badge {
+    width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center;
+    background: var(--acc-bg); color: var(--acc); margin-bottom: 18px;
+  }
+  h1 { font-size: 20px; line-height: 1.3; margin: 0 0 6px; letter-spacing: -.01em; }
+  .lead { margin: 0 0 22px; color: var(--mut); }
+  ol { list-style: none; counter-reset: s; margin: 0 0 22px; padding: 0; display: grid; gap: 14px; }
+  ol > li { counter-increment: s; display: grid; grid-template-columns: 26px 1fr; gap: 12px; align-items: start; }
+  ol > li::before {
+    content: counter(s); width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 12px; font-weight: 600; background: var(--acc-bg); color: var(--acc);
+  }
+  li b { display: block; font-weight: 600; }
+  li span { color: var(--mut); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; margin-top: 8px;
+    border-radius: 8px; border: 1px solid var(--bd); background: transparent; color: var(--fg);
+    font: 600 13px/1 inherit; cursor: pointer; text-decoration: none;
+  }
+  .btn:hover { border-color: var(--acc); }
+  .btn.primary { background: var(--ink); color: var(--ink-fg); border-color: transparent; }
+  .btn.primary:hover { opacity: .88; }
+  .btn svg { width: 14px; height: 14px; }
+  .cmd {
+    display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 6px 6px 12px;
+    border-radius: 8px; background: var(--code); border: 1px solid var(--bd);
+    font: 12.5px/1.4 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  .cmd code { flex: 1; user-select: all; }
+  .cmd .btn { margin: 0; height: 26px; padding: 0 10px; font-size: 12px; }
+  .status {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 10px;
+    background: var(--acc-bg); color: var(--fg); font-size: 13px;
+  }
+  .status.ok { color: var(--ok); }
+  .status.err { color: var(--err); background: transparent; border: 1px solid var(--bd); }
+  .spin {
+    flex: none; width: 14px; height: 14px; border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--acc) 25%, transparent); border-top-color: var(--acc);
+    animation: r .8s linear infinite;
+  }
+  .status.err .spin { display: none; }
+  @keyframes r { to { transform: rotate(360deg); } }
+  .foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--bd); }
+  .foot .sp { flex: 1; }
+  details { margin-top: 14px; color: var(--mut); font-size: 12px; }
+  summary { cursor: pointer; }
+  details pre {
+    margin: 8px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--code); border: 1px solid var(--bd);
+    font: 11.5px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  [hidden] { display: none !important; }
+</style>
+
+<main class="card">
+  <div class="badge" aria-hidden="true">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+  </div>
+  <h1 id="title">One more step before Site Manager can start</h1>
+  <p class="lead" id="lead"></p>
+
+  <!-- Windows: Laravel Herd -->
+  <ol id="steps-win" hidden>
+    <li><div><b>Install Laravel Herd</b><span>Free. It brings PHP, Composer and the .test domains your sites run on.</span><br>
+      <a class="btn primary" href="vsm://download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Download Laravel Herd</a></div></li>
+    <li><div><b>Open Herd once</b><span>Finish its first-run window. It may ask for administrator access to set up the .test domains.</span></div></li>
+    <li><div><b>Come back here</b><span>Site Manager notices Herd by itself and opens. No restart needed.</span></div></li>
+  </ol>
+
+  <!-- macOS: Herd or Homebrew PHP -->
+  <ol id="steps-mac" hidden>
+    <li><div><b>Install Laravel Herd</b><span>Free and the quickest way: PHP, Composer and .test domains in one app.</span><br>
+      <a class="btn primary" href="vsm://download">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+        Download Laravel Herd</a></div></li>
+    <li><div><b>Or use Laravel Valet with Homebrew</b><span>Already have Homebrew? Install PHP in Terminal; the setup wizard installs the rest.</span>
+      <div class="cmd"><code id="brew">brew install php</code><button class="btn" type="button" id="copy">Copy</button></div></div></li>
+    <li><div><b>Come back here</b><span>Site Manager notices PHP by itself and opens. No restart needed.</span></div></li>
+  </ol>
+
+  <div class="status" id="status" role="status" aria-live="polite"><span class="spin"></span><span id="status-t">Waiting for PHP…</span></div>
+
+  <details id="looked" hidden>
+    <summary>Where Site Manager looked</summary>
+    <pre id="looked-list"></pre>
+  </details>
+
+  <div class="foot">
+    <a class="btn" href="vsm://check" id="check">Check again</a>
+    <span class="sp"></span>
+    <a class="btn" href="vsm://quit">Quit</a>
+  </div>
+</main>
+
+<script>
+  const isWin = /Windows/i.test(navigator.userAgent);
+  const $ = id => document.getElementById(id);
+  $(isWin ? 'steps-win' : 'steps-mac').hidden = false;
+  $('lead').textContent = isWin
+    ? 'Site Manager runs your sites with the PHP that Laravel Herd installs, and Herd is not on this computer yet.'
+    : 'Site Manager runs your sites with the PHP from Laravel Herd or Laravel Valet (Homebrew), and neither is on this Mac yet.';
+  $('status-t').textContent = isWin ? 'Waiting for Laravel Herd…' : 'Waiting for PHP…';
+
+  const setStatus = (text, kind) => {
+    $('status').className = 'status' + (kind ? ' ' + kind : '');
+    $('status-t').textContent = text;
+  };
+  const time = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  // Answers from the shell
+  window.vsmStill = tried => {
+    setStatus((isWin ? 'Waiting for Laravel Herd' : 'Waiting for PHP') + ' · checked ' + time(), '');
+    if (Array.isArray(tried) && tried.length) { $('looked').hidden = false; $('looked-list').textContent = tried.join('\n'); }
+  };
+  window.vsmStarting = () => setStatus('Found PHP. Starting Site Manager…', 'ok');
+  window.vsmError = msg => setStatus(msg || 'PHP was found but did not start.', 'err');
+
+  // Keep checking: Herd's first-run setup creates PHP a while after installing.
+  const check = () => { location.href = 'vsm://check'; };
+  setTimeout(check, 300);
+  setInterval(check, 4000);
+
+  $('copy')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('brew').textContent); $('copy').textContent = 'Copied'; }
+    catch { getSelection().selectAllChildren($('brew')); $('copy').textContent = 'Press ⌘C'; }
+    setTimeout(() => { $('copy').textContent = 'Copy'; }, 1800);
+  });
+</script>
+</html>
